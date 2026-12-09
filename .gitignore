@@ -1,0 +1,22 @@
+# Binaries
+/doko
+/cmd/doko/doko
+/bin/
+/dist/
+
+# Build output
+/docs/_build/
+*.test
+*.out
+
+# Runtime data (managed storage and published inbox)
+/data/
+/inbox/
+
+# Local configuration and secrets
+doko.yaml
+*.local.yaml
+
+# Editor/OS
+.DS_Store
+*.swp

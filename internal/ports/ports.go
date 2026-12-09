@@ -1,0 +1,129 @@
+// Package ports defines the interfaces that application services depend on.
+//
+// Adapters in internal/adapters implement these interfaces; application
+// services and transports depend only on ports and domain, never on a concrete
+// adapter. Keep interfaces small and focused: introduce a new one only when a
+// service genuinely needs to vary behavior.
+package ports
+
+import (
+	"context"
+	"io"
+	"time"
+
+	"github.com/kmetaxas/doko/internal/domain"
+)
+
+// ErrNotFound is returned when a requested entity does not exist.
+var ErrNotFound = errorString("not found")
+
+type errorString string
+
+func (e errorString) Error() string { return string(e) }
+
+// AssetStore stores and retrieves immutable assets, deduplicating by content
+// checksum. Originals are never modified; a Put of identical bytes returns the
+// existing asset.
+type AssetStore interface {
+	// Put reads all of r, computes its SHA-256, and returns the (possibly
+	// already existing) asset. It must tolerate an empty stream only if
+	// documented by the caller.
+	Put(ctx context.Context, r io.Reader) (domain.Asset, error)
+	// Open returns a reader over the asset's stored bytes.
+	Open(ctx context.Context, id domain.ID) (io.ReadCloser, error)
+	// Delete removes an asset. It is used only for staging/temporary cleanup;
+	// originals are never deleted through this path.
+	Delete(ctx context.Context, id domain.ID) error
+}
+
+// SourceRepository persists monitored sources.
+type SourceRepository interface {
+	Save(ctx context.Context, src domain.Source) (domain.Source, error)
+	Get(ctx context.Context, id domain.ID) (domain.Source, error)
+	List(ctx context.Context) ([]domain.Source, error)
+}
+
+// IngestionRepository records observed source-file occurrences.
+type IngestionRepository interface {
+	Save(ctx context.Context, ing domain.Ingestion) (domain.Ingestion, error)
+	List(ctx context.Context, sourceID domain.ID) ([]domain.Ingestion, error)
+}
+
+// BatchRepository persists scan batches.
+type BatchRepository interface {
+	Create(ctx context.Context, batch domain.ScanBatch) (domain.ScanBatch, error)
+	Get(ctx context.Context, id domain.ID) (domain.ScanBatch, error)
+	// Update persists a transition (e.g. finishing a batch).
+	Update(ctx context.Context, batch domain.ScanBatch) error
+	// List returns all batches, most recent first.
+	List(ctx context.Context) ([]domain.ScanBatch, error)
+	// OpenForSource returns the batch currently collecting for a source, if any.
+	OpenForSource(ctx context.Context, sourceID domain.ID) (domain.ScanBatch, error)
+	// AddAsset associates an ingested asset (scan) with a batch, preserving
+	// arrival order. It is idempotent for a repeated (batch, asset) pair.
+	AddAsset(ctx context.Context, batchID, assetID domain.ID) error
+	// Assets returns the assets associated with a batch in arrival order.
+	Assets(ctx context.Context, batchID domain.ID) ([]domain.Asset, error)
+}
+
+// AssetRepository persists asset metadata (the queryable record of an asset).
+// Bytes live on the filesystem via AssetStore; this stores the metadata that
+// search and filtering need.
+type AssetRepository interface {
+	// Save upserts an asset by its SHA-256, returning the canonical record.
+	Save(ctx context.Context, asset domain.Asset) (domain.Asset, error)
+	Get(ctx context.Context, id domain.ID) (domain.Asset, error)
+	GetBySHA256(ctx context.Context, sha256 string) (domain.Asset, error)
+}
+
+// EntityRepository persists the entity registry (people and companies that
+// documents can concern).
+type EntityRepository interface {
+	Save(ctx context.Context, entity domain.Entity) (domain.Entity, error)
+	Get(ctx context.Context, id domain.ID) (domain.Entity, error)
+	List(ctx context.Context) ([]domain.Entity, error)
+}
+
+// SourcePageRepository persists source pages and their extracted text.
+type SourcePageRepository interface {
+	Save(ctx context.Context, page domain.SourcePage) (domain.SourcePage, error)
+	Get(ctx context.Context, id domain.ID) (domain.SourcePage, error)
+	ListByAsset(ctx context.Context, assetID domain.ID) ([]domain.SourcePage, error)
+}
+
+// ClassificationRepository persists classification proposals.
+type ClassificationRepository interface {
+	Save(ctx context.Context, classification domain.Classification) (domain.Classification, error)
+	ListByDocument(ctx context.Context, documentID domain.ID) ([]domain.Classification, error)
+}
+
+// DocumentRepository persists logical documents and their revisions.
+type DocumentRepository interface {
+	Create(ctx context.Context, doc domain.Document) (domain.Document, error)
+	Get(ctx context.Context, id domain.ID) (domain.Document, error)
+	Update(ctx context.Context, doc domain.Document) error
+	// Delete removes a document and, via cascade, its revisions, revision
+	// pages, classifications, and search chunks/embeddings. It does not touch
+	// the underlying source pages or assets. Returns ports.ErrNotFound when the
+	// document does not exist.
+	Delete(ctx context.Context, id domain.ID) error
+	ListByBatch(ctx context.Context, batchID domain.ID) ([]domain.Document, error)
+	SaveRevision(ctx context.Context, rev domain.DocumentRevision) (domain.DocumentRevision, error)
+	// LatestRevision returns the most recent revision of a document.
+	LatestRevision(ctx context.Context, docID domain.ID) (domain.DocumentRevision, error)
+}
+
+// Candidate is a file discovered at a source, before acquisition.
+type Candidate struct {
+	// Path is the path relative to the source root.
+	Path    string
+	Size    int64
+	ModTime time.Time
+}
+
+// SourceScanner discovers candidate files at a source. Implementations wrap a
+// connector (local directory, SFTP, ...) and apply the source's include/exclude
+// patterns.
+type SourceScanner interface {
+	Scan(ctx context.Context, src domain.Source) ([]Candidate, error)
+}

@@ -1,0 +1,476 @@
+package cli
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/kmetaxas/doko/internal/domain"
+	"github.com/kmetaxas/doko/internal/ports"
+)
+
+func newIngestCmd() *cobra.Command {
+	var configPath string
+
+	cmd := &cobra.Command{
+		Use:   "ingest <source-id>",
+		Short: "Scan a monitored source and ingest new documents",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, _, err := loadContainer(cmd, configPath)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+
+			id, err := domain.ParseID(args[0])
+			if err != nil {
+				return fmt.Errorf("invalid source id: %w", err)
+			}
+
+			result, err := c.Ingester.IngestSource(cmd.Context(), id)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "scanned %d, ingested %d\n", result.Scanned, result.Ingested)
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVarP(&configPath, "config", "c", "doko.yaml", "path to configuration file")
+	return cmd
+}
+
+func newBatchCmd() *cobra.Command {
+	var configPath string
+
+	cmd := &cobra.Command{
+		Use:   "batch",
+		Short: "Manage scan batches",
+	}
+
+	finish := &cobra.Command{
+		Use:   "finish <batch-id>",
+		Short: "Mark a collecting batch complete and ready for analysis",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, _, err := loadContainer(cmd, configPath)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+
+			id, err := domain.ParseID(args[0])
+			if err != nil {
+				return fmt.Errorf("invalid batch id: %w", err)
+			}
+
+			batch, err := c.Batches.Finish(cmd.Context(), id)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "batch %s -> %s\n", batch.ID, batch.Status)
+			return nil
+		},
+	}
+
+	list := newBatchListCmd(&configPath)
+	inspect := newBatchInspectCmd(&configPath)
+	reopen := newBatchReopenCmd(&configPath)
+
+	cmd.PersistentFlags().StringVarP(&configPath, "config", "c", "doko.yaml", "path to configuration file")
+	cmd.AddCommand(finish, list, inspect, reopen)
+	return cmd
+}
+
+func newBatchReopenCmd(configPath *string) *cobra.Command {
+	return &cobra.Command{
+		Use:   "reopen <batch-id>",
+		Short: "Cancel a batch, returning it to collecting (e.g. to clear a stuck analysis)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, _, err := loadContainer(cmd, *configPath)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+
+			id, err := domain.ParseID(args[0])
+			if err != nil {
+				return fmt.Errorf("invalid batch id: %w", err)
+			}
+			batch, err := c.Batches.Reopen(cmd.Context(), id)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "batch %s -> %s\n", batch.ID, batch.Status)
+			return nil
+		},
+	}
+}
+
+func newBatchListCmd(configPath *string) *cobra.Command {
+	return &cobra.Command{
+		Use:   "list",
+		Short: "List scan batches",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, _, err := loadContainer(cmd, *configPath)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+
+			batches, err := c.Store.Batches().List(cmd.Context())
+			if err != nil {
+				return err
+			}
+			for _, b := range batches {
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", b.ID, b.Status, b.SourceID)
+			}
+			return nil
+		},
+	}
+}
+
+func newBatchInspectCmd(configPath *string) *cobra.Command {
+	return &cobra.Command{
+		Use:   "inspect <batch-id>",
+		Short: "Show a batch's reconstruction and classifications for review",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, _, err := loadContainer(cmd, *configPath)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+
+			id, err := domain.ParseID(args[0])
+			if err != nil {
+				return fmt.Errorf("invalid batch id: %w", err)
+			}
+
+			batch, err := c.Store.Batches().Get(cmd.Context(), id)
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			fmt.Fprintf(out, "batch %s  status=%s\n", batch.ID, batch.Status)
+			for _, note := range batch.Notes {
+				fmt.Fprintf(out, "  note: %s\n", note)
+			}
+
+			docs, err := c.Store.Documents().ListByBatch(cmd.Context(), id)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "documents (%d):\n", len(docs))
+			for _, doc := range docs {
+				rev, err := c.Store.Documents().LatestRevision(cmd.Context(), doc.ID)
+				if err != nil {
+					return err
+				}
+				entityName := "unknown"
+				if rev.Metadata.EntityID != "" {
+					if e, err := c.Store.Entities().Get(cmd.Context(), rev.Metadata.EntityID); err == nil {
+						entityName = e.Name
+					}
+				}
+				date := ""
+				if rev.Metadata.DocumentDate != nil {
+					date = rev.Metadata.DocumentDate.Format("2006-01-02")
+				}
+				fmt.Fprintf(out, "  - %s  %q  [%s]  type=%s  entity=%s  date=%s  issuer=%s  pages=%d\n",
+					doc.ID, doc.Title, doc.Status, rev.Metadata.DocumentType, entityName, date, rev.Metadata.Issuer, len(rev.PageRefs))
+			}
+			return nil
+		},
+	}
+}
+
+func newAnalyzeCmd() *cobra.Command {
+	var configPath string
+
+	cmd := &cobra.Command{
+		Use:   "analyze <batch-id>",
+		Short: "Analyze a finished batch (extract, classify, propose documents)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, _, err := loadContainer(cmd, configPath)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+
+			id, err := domain.ParseID(args[0])
+			if err != nil {
+				return fmt.Errorf("invalid batch id: %w", err)
+			}
+
+			result, err := c.Analysis.AnalyzeBatch(cmd.Context(), id)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "batch %s: produced %d document proposal(s)\n", result.BatchID, result.Documents)
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVarP(&configPath, "config", "c", "doko.yaml", "path to configuration file")
+	return cmd
+}
+
+func newEntityCmd() *cobra.Command {
+	var configPath string
+
+	cmd := &cobra.Command{
+		Use:   "entity",
+		Short: "Manage the entity registry (people and companies)",
+	}
+
+	add := &cobra.Command{
+		Use:   "add",
+		Short: "Register an entity",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, _, err := loadContainer(cmd, configPath)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+
+			name, _ := cmd.Flags().GetString("name")
+			kind, _ := cmd.Flags().GetString("kind")
+			if name == "" {
+				return fmt.Errorf("--name is required")
+			}
+			if kind != "person" && kind != "company" {
+				return fmt.Errorf("--kind must be person or company")
+			}
+
+			entity := domain.Entity{
+				ID:   domain.NewID(),
+				Kind: domain.EntityKind(kind),
+				Name: name,
+			}
+			saved, err := c.Store.Entities().Save(cmd.Context(), entity)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "added entity %s (%s)\n", saved.Name, saved.ID)
+			return nil
+		},
+	}
+	add.Flags().String("name", "", "entity display name")
+	add.Flags().String("kind", "person", "person or company")
+
+	list := &cobra.Command{
+		Use:   "list",
+		Short: "List registered entities",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, _, err := loadContainer(cmd, configPath)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+
+			entities, err := c.Store.Entities().List(cmd.Context())
+			if err != nil {
+				return err
+			}
+			for _, e := range entities {
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", e.ID, e.Kind, e.Name)
+			}
+			return nil
+		},
+	}
+
+	cmd.PersistentFlags().StringVarP(&configPath, "config", "c", "doko.yaml", "path to configuration file")
+	cmd.AddCommand(add, list)
+	return cmd
+}
+
+func newSourceCmd() *cobra.Command {
+	var configPath string
+
+	cmd := &cobra.Command{
+		Use:   "source",
+		Short: "Manage monitored sources",
+	}
+
+	add := &cobra.Command{
+		Use:   "add",
+		Short: "Register a monitored source",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, _, err := loadContainer(cmd, configPath)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+
+			name, _ := cmd.Flags().GetString("name")
+			kind, _ := cmd.Flags().GetString("kind")
+			path, _ := cmd.Flags().GetString("path")
+			poll, _ := cmd.Flags().GetString("poll-interval")
+			copyMode, _ := cmd.Flags().GetString("copy-mode")
+			scanBatch, _ := cmd.Flags().GetBool("scan-batch-mode")
+
+			if name == "" || path == "" {
+				return fmt.Errorf("--name and --path are required")
+			}
+			if kind != "local" && kind != "sftp" {
+				return fmt.Errorf("--kind must be local or sftp")
+			}
+			pollInterval, err := time.ParseDuration(poll)
+			if err != nil {
+				return fmt.Errorf("invalid --poll-interval: %w", err)
+			}
+
+			src := domain.Source{
+				ID:            domain.NewID(),
+				Name:          name,
+				Kind:          domain.SourceKind(kind),
+				Path:          path,
+				PollInterval:  pollInterval,
+				CopyMode:      domain.CopyMode(copyMode),
+				ScanBatchMode: scanBatch,
+				CreatedAt:     time.Now(),
+				UpdatedAt:     time.Now(),
+			}
+			saved, err := c.Store.Sources().Save(cmd.Context(), src)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "added source %s (%s)\n", saved.Name, saved.ID)
+			return nil
+		},
+	}
+	add.Flags().String("name", "", "source name")
+	add.Flags().String("kind", "local", "local or sftp")
+	add.Flags().String("path", "", "path or URL to monitor")
+	add.Flags().String("poll-interval", "30s", "polling interval")
+	add.Flags().String("copy-mode", "copy", "copy or move")
+	add.Flags().Bool("scan-batch-mode", false, "accumulate scans into a batch")
+
+	list := &cobra.Command{
+		Use:   "list",
+		Short: "List monitored sources",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, _, err := loadContainer(cmd, configPath)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+
+			sources, err := c.Store.Sources().List(cmd.Context())
+			if err != nil {
+				return err
+			}
+			for _, s := range sources {
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\t%s\n", s.ID, s.Kind, s.Name, s.Path)
+			}
+			return nil
+		},
+	}
+
+	sync := &cobra.Command{
+		Use:   "sync",
+		Short: "Seed sources from the configuration file",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, _, err := loadContainer(cmd, configPath)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+			return c.SeedSources(cmd.Context())
+		},
+	}
+
+	cmd.PersistentFlags().StringVarP(&configPath, "config", "c", "doko.yaml", "path to configuration file")
+	cmd.AddCommand(add, list, sync)
+	return cmd
+}
+
+func newApproveCmd() *cobra.Command {
+	var configPath string
+
+	cmd := &cobra.Command{
+		Use:   "approve <batch-id>",
+		Short: "Approve a reviewed batch and file its ready documents",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, _, err := loadContainer(cmd, configPath)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+
+			id, err := domain.ParseID(args[0])
+			if err != nil {
+				return fmt.Errorf("invalid batch id: %w", err)
+			}
+
+			result, err := c.Publish.ApproveAndPublish(cmd.Context(), id)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "batch %s: filed %d, skipped %d\n", result.BatchID, result.Filed, result.Skipped)
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVarP(&configPath, "config", "c", "doko.yaml", "path to configuration file")
+	return cmd
+}
+
+func newSearchCmd() *cobra.Command {
+	var configPath string
+	var entityID string
+	var docType string
+	var mode string
+	var limit int
+
+	cmd := &cobra.Command{
+		Use:   "search <query>",
+		Short: "Search documents by keyword",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, _, err := loadContainer(cmd, configPath)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+
+			hits, err := c.Search.Search(cmd.Context(), args[0], ports.SearchFilter{
+				EntityID:     domain.ID(entityID),
+				DocumentType: docType,
+			}, ports.SearchMode(mode), limit)
+			if err != nil {
+				return err
+			}
+
+			strip := strings.NewReplacer("<mark>", "", "</mark>", "")
+			for _, h := range hits {
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t[%s]\t%s\n    %s\n",
+					h.Title, h.DocumentType, h.EntityName, strip.Replace(h.Snippet))
+			}
+			if len(hits) == 0 {
+				fmt.Fprintln(cmd.OutOrStdout(), "no results")
+			}
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVarP(&configPath, "config", "c", "doko.yaml", "path to configuration file")
+	cmd.Flags().StringVar(&entityID, "entity", "", "filter by entity id")
+	cmd.Flags().StringVar(&docType, "type", "", "filter by document type")
+	cmd.Flags().StringVar(&mode, "mode", "keyword", "search mode: keyword, semantic, or hybrid")
+	cmd.Flags().IntVar(&limit, "limit", 20, "maximum results")
+	return cmd
+}
