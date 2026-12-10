@@ -15,9 +15,10 @@ import (
 // and merges them into a single PDF. The result is stored as a new asset; the
 // originals are never modified.
 type DocumentAssembler struct {
-	Assets ports.AssetStore
-	Pages  ports.SourcePageRepository
-	PDF    ports.PDFProcessor
+	Assets       ports.AssetStore
+	AssetRecords ports.AssetRepository
+	Pages        ports.SourcePageRepository
+	PDF          ports.PDFProcessor
 }
 
 // Assemble returns a derived asset holding the merged document PDF.
@@ -92,6 +93,11 @@ func (a *DocumentAssembler) Assemble(ctx context.Context, rev domain.DocumentRev
 	asset, err := a.Assets.Put(ctx, bytes.NewReader(final))
 	if err != nil {
 		return domain.Asset{}, fmt.Errorf("assemble: store derived asset: %w", err)
+	}
+	if a.AssetRecords != nil {
+		if _, err := a.AssetRecords.Save(ctx, asset); err != nil {
+			return domain.Asset{}, fmt.Errorf("assemble: record derived asset: %w", err)
+		}
 	}
 	return asset, nil
 }

@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kmetaxas/doko/internal/domain"
 	"github.com/kmetaxas/doko/internal/ports"
@@ -474,5 +475,45 @@ func TestArchiveRejectsEscapingPath(t *testing.T) {
 	s := New()
 	if err := s.Archive(context.Background(), src, "../outside.pdf"); err == nil {
 		t.Fatal("expected error archiving an escaping path")
+	}
+}
+
+func TestPruneProcessedRemovesOldFiles(t *testing.T) {
+	dir := t.TempDir()
+	src := domain.Source{Name: "scanner", Path: dir}
+	s := New()
+
+	oldPath := writeFile(t, dir, ".processed/old.pdf", "old")
+	newPath := writeFile(t, dir, ".processed/new.pdf", "new")
+
+	old := time.Now().Add(-10 * 24 * time.Hour)
+	if err := os.Chtimes(oldPath, old, old); err != nil {
+		t.Fatalf("chtimes: %v", err)
+	}
+
+	before := time.Now().Add(-5 * 24 * time.Hour)
+	removed, err := s.PruneProcessed(context.Background(), src, before)
+	if err != nil {
+		t.Fatalf("prune: %v", err)
+	}
+	if removed != 1 {
+		t.Fatalf("removed = %d, want 1", removed)
+	}
+	if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
+		t.Fatalf("old file should be gone: %v", err)
+	}
+	if _, err := os.Stat(newPath); err != nil {
+		t.Fatalf("new file should remain: %v", err)
+	}
+}
+
+func TestPruneProcessedMissingDir(t *testing.T) {
+	s := New()
+	removed, err := s.PruneProcessed(context.Background(), domain.Source{Name: "x", Path: t.TempDir()}, time.Now())
+	if err != nil {
+		t.Fatalf("prune missing dir: %v", err)
+	}
+	if removed != 0 {
+		t.Fatalf("removed = %d, want 0", removed)
 	}
 }

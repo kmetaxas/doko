@@ -74,6 +74,11 @@ type AssetRepository interface {
 	Save(ctx context.Context, asset domain.Asset) (domain.Asset, error)
 	Get(ctx context.Context, id domain.ID) (domain.Asset, error)
 	GetBySHA256(ctx context.Context, sha256 string) (domain.Asset, error)
+	// DeletableOlderThan returns assets created before `before` that are not
+	// referenced by any unfiled document or active batch (safe to remove).
+	DeletableOlderThan(ctx context.Context, before time.Time) ([]domain.Asset, error)
+	// Delete removes the asset record.
+	Delete(ctx context.Context, id domain.ID) error
 }
 
 // EntityRepository persists the entity registry (people and companies that

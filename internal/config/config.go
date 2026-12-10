@@ -31,14 +31,22 @@ func (d Duration) Std() time.Duration { return time.Duration(d) }
 
 // Config is the root Doko configuration.
 type Config struct {
-	Database DatabaseConfig `yaml:"database"`
-	Storage  StorageConfig  `yaml:"storage"`
-	Server   ServerConfig   `yaml:"server"`
-	Log      LogConfig      `yaml:"log"`
-	Sources  []SourceConfig `yaml:"sources"`
-	Routing  RoutingConfig  `yaml:"routing"`
-	AI       AIConfig       `yaml:"ai"`
-	OCR      OCRConfig      `yaml:"ocr"`
+	Database  DatabaseConfig  `yaml:"database"`
+	Storage   StorageConfig   `yaml:"storage"`
+	Server    ServerConfig    `yaml:"server"`
+	Log       LogConfig       `yaml:"log"`
+	Sources   []SourceConfig  `yaml:"sources"`
+	Routing   RoutingConfig   `yaml:"routing"`
+	AI        AIConfig        `yaml:"ai"`
+	OCR       OCRConfig       `yaml:"ocr"`
+	Retention RetentionConfig `yaml:"retention"`
+}
+
+// RetentionConfig controls how long intermediate data is kept before cleanup.
+type RetentionConfig struct {
+	// Days is how long processed sources (".processed") and managed originals
+	// are kept. After this, only filed documents remain. 0 disables cleanup.
+	Days int `yaml:"days"`
 }
 
 // DatabaseConfig configures the PostgreSQL connection.
@@ -131,6 +139,7 @@ func Default() Config {
 			DestinationRoot: "./inbox",
 			PathTemplate:    "{scope}/{entity}/{category}/{year}/{document_date}_{issuer}_{document_type}.pdf",
 		},
+		Retention: RetentionConfig{Days: 5},
 	}
 }
 

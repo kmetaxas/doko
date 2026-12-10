@@ -81,6 +81,13 @@ Top-level sections
     ``languages`` — list of Tesseract language codes, e.g. ``["eng"]`` or
     ``["eng","fra","deu"]``.
 
+``retention``
+    ``days`` — how long Doko keeps intermediate data before cleanup. After this
+    many days, processed source files (the ``.processed`` folder) and managed
+    originals are deleted, leaving only the filed documents. ``0`` disables
+    cleanup (default ``5``). Run cleanup manually with ``doko cleanup``; the
+    server also runs it on startup.
+
 Routing placeholders
 --------------------
 

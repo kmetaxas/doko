@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/kmetaxas/doko/internal/domain"
 	"github.com/kmetaxas/doko/internal/ports"
@@ -82,6 +83,46 @@ func (s *Scanner) Archive(ctx context.Context, src domain.Source, relPath string
 		return fmt.Errorf("local source %q: archive %q: %w", label, relPath, err)
 	}
 	return nil
+}
+
+// PruneProcessed deletes archived source files older than olderThan, returning
+// the number removed.
+func (s *Scanner) PruneProcessed(ctx context.Context, src domain.Source, olderThan time.Time) (int, error) {
+	dir := filepath.Join(src.Path, processedDir)
+	if _, err := os.Stat(dir); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("local source %q: stat processed dir: %w", sourceLabel(src), err)
+	}
+
+	removed := 0
+	err := filepath.WalkDir(dir, func(p string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if info.ModTime().Before(olderThan) {
+			if err := os.Remove(p); err != nil {
+				return err
+			}
+			removed++
+		}
+		return nil
+	})
+	if err != nil {
+		return removed, fmt.Errorf("local source %q: prune processed: %w", sourceLabel(src), err)
+	}
+	return removed, nil
 }
 
 // Open opens the candidate identified by relPath for reading. The caller closes

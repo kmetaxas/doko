@@ -36,6 +36,7 @@ type Container struct {
 	Review         *app.ReviewService
 	Indexing       *app.IndexingService
 	Search         *app.SearchService
+	Cleanup        *app.CleanupService
 	Discard        *app.DiscardService
 
 	// Rule is the routing rule built from configuration, used for filing.
@@ -150,9 +151,10 @@ func New(ctx context.Context, cfg config.Config) (*Container, error) {
 	}
 
 	assembler := &app.DocumentAssembler{
-		Assets: fsStore,
-		Pages:  store.Pages(),
-		PDF:    pdfcpu.New(),
+		Assets:       fsStore,
+		AssetRecords: store.Assets(),
+		Pages:        store.Pages(),
+		PDF:          pdfcpu.New(),
 	}
 
 	publish := &app.PublishService{
@@ -175,6 +177,14 @@ func New(ctx context.Context, cfg config.Config) (*Container, error) {
 		Embedder:  embedder,
 	}
 
+	cleanup := &app.CleanupService{
+		Assets:        fsStore,
+		AssetRecords:  store.Assets(),
+		Sources:       store.Sources(),
+		Archiver:      scanner,
+		RetentionDays: cfg.Retention.Days,
+	}
+
 	return &Container{
 		Store:           store,
 		Filestore:       fsStore,
@@ -189,6 +199,7 @@ func New(ctx context.Context, cfg config.Config) (*Container, error) {
 		Review:          review,
 		Indexing:        indexing,
 		Search:          search,
+		Cleanup:         cleanup,
 		Discard:         discard,
 		Rule:            rule,
 		DestinationRoot: cfg.Routing.DestinationRoot,

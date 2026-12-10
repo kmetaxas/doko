@@ -35,6 +35,7 @@ func NewRoot() *cobra.Command {
 	root.AddCommand(newEntityCmd())
 	root.AddCommand(newSourceCmd())
 	root.AddCommand(newSearchCmd())
+	root.AddCommand(newCleanupCmd())
 
 	return root
 }
@@ -73,6 +74,10 @@ func newServeCmd() *cobra.Command {
 
 			if err := c.SeedSources(ctx); err != nil {
 				return err
+			}
+
+			if _, err := c.Cleanup.Cleanup(ctx); err != nil {
+				return fmt.Errorf("startup cleanup: %w", err)
 			}
 
 			return server.Serve(ctx, cfg, c)

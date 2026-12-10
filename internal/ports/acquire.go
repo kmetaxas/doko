@@ -3,6 +3,7 @@ package ports
 import (
 	"context"
 	"io"
+	"time"
 
 	"github.com/kmetaxas/doko/internal/domain"
 )
@@ -22,4 +23,7 @@ type CandidateOpener interface {
 type CandidateArchiver interface {
 	// Archive moves the candidate at relPath out of the monitored area.
 	Archive(ctx context.Context, src domain.Source, relPath string) error
+	// PruneProcessed deletes archived source files older than olderThan,
+	// returning the number removed.
+	PruneProcessed(ctx context.Context, src domain.Source, olderThan time.Time) (int, error)
 }

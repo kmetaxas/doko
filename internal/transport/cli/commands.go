@@ -474,3 +474,30 @@ func newSearchCmd() *cobra.Command {
 	cmd.Flags().IntVar(&limit, "limit", 20, "maximum results")
 	return cmd
 }
+
+func newCleanupCmd() *cobra.Command {
+	var configPath string
+
+	cmd := &cobra.Command{
+		Use:   "cleanup",
+		Short: "Delete processed sources and originals older than the retention window",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, _, err := loadContainer(cmd, configPath)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+
+			result, err := c.Cleanup.Cleanup(cmd.Context())
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "removed %d processed file(s), %d asset(s)\n", result.ProcessedRemoved, result.AssetsRemoved)
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVarP(&configPath, "config", "c", "doko.yaml", "path to configuration file")
+	return cmd
+}

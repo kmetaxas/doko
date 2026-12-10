@@ -89,6 +89,7 @@ Miscellaneous
 .. code-block:: bash
 
     doko version
+    doko cleanup        # delete processed sources + originals past the retention window
 
 A typical session
 -----------------

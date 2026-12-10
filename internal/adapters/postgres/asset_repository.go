@@ -96,3 +96,57 @@ func scanAsset(row rowScanner) (domain.Asset, error) {
 	asset.MIMEType = mimeType
 	return asset, nil
 }
+
+// DeletableOlderThan returns assets created before `before` that are not
+// referenced by any unfiled document or unfiled batch (safe to remove).
+func (r *AssetRepository) DeletableOlderThan(ctx context.Context, before time.Time) ([]domain.Asset, error) {
+	const query = `
+select a.id, a.sha256, a.size, a.mime_type, a.path, a.created_at
+from assets a
+where a.created_at < $1
+  and not exists (
+      select 1
+      from source_pages sp
+      join document_revision_pages drp on drp.page_id = sp.id
+      join document_revisions dr on dr.id = drp.revision_id
+      join documents d on d.id = dr.document_id
+      where sp.asset_id = a.id and d.status <> 'filed'
+  )
+  and not exists (
+      select 1
+      from batch_assets ba
+      join scan_batches b on b.id = ba.batch_id
+      where ba.asset_id = a.id and b.status <> 'filed'
+  )`
+
+	rows, err := r.pool.Query(ctx, query, before)
+	if err != nil {
+		return nil, fmt.Errorf("postgres: list deletable assets: %w", err)
+	}
+	defer rows.Close()
+
+	var assets []domain.Asset
+	for rows.Next() {
+		asset, err := scanAsset(rows)
+		if err != nil {
+			return nil, fmt.Errorf("postgres: scan deletable asset: %w", err)
+		}
+		assets = append(assets, asset)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("postgres: list deletable assets: %w", err)
+	}
+	return assets, nil
+}
+
+// Delete removes the asset record.
+func (r *AssetRepository) Delete(ctx context.Context, id domain.ID) error {
+	tag, err := r.pool.Exec(ctx, `delete from assets where id = $1`, string(id))
+	if err != nil {
+		return fmt.Errorf("postgres: delete asset: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ports.ErrNotFound
+	}
+	return nil
+}
