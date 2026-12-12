@@ -60,6 +60,15 @@ func (s *ClassificationService) Classify(ctx context.Context, documentID domain.
 		result.Metadata.EntityID = entityID
 	}
 
+	// Fall back to the covered-period start when the document has no explicit
+	// issue date (e.g. an insurance card with only a validity period).
+	if result.Metadata.DocumentDate == nil && result.Metadata.CoveredPeriod != nil {
+		start := result.Metadata.CoveredPeriod.Start
+		if !start.IsZero() {
+			result.Metadata.DocumentDate = &start
+		}
+	}
+
 	proposal := domain.Classification{
 		ID:            domain.NewID(),
 		DocumentID:    documentID,

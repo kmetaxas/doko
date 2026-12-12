@@ -47,7 +47,9 @@ func buildPrompt(req ports.ClassifyRequest) string {
 
 	b.WriteString("RULES\n")
 	b.WriteString("- Output valid JSON with exactly the keys above.\n")
-	b.WriteString("- Use null for dates you cannot determine; never invent a date.\n")
+	b.WriteString("- Use null for dates you cannot determine; never invent a date. If the\n")
+	b.WriteString("  document has no explicit issue date but covers a period (e.g. a validity or\n")
+	b.WriteString("  statement period), use the covered period start as document_date.\n")
 	b.WriteString("- Use YYYY-MM-DD for every date.\n")
 	b.WriteString("- ENTITY RULES: the entity is the ORGANISATION that issued (sent) the document —\n")
 	b.WriteString("  e.g. an insurance company, bank, utility, or government body. It is NOT the\n")

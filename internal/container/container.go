@@ -274,4 +274,4 @@ func sourceFromConfig(sc config.SourceConfig) domain.Source {
 }
 
 // promptVersion is the classification prompt version recorded on proposals.
-const promptVersion = "doko.classify.v2"
+const promptVersion = "doko.classify.v3"
