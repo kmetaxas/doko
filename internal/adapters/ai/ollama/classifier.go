@@ -15,7 +15,7 @@ import (
 // promptVersion identifies the classification prompt and its output contract.
 // Bump it whenever the prompt or the JSON schema changes so stored results and
 // evaluations can be attributed to a known prompt revision.
-const promptVersion = "doko.classify.v1"
+const promptVersion = "doko.classify.v2"
 
 // dateLayout is the only date format the classifier accepts from the model.
 const dateLayout = "2006-01-02"

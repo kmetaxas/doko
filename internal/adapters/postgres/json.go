@@ -80,6 +80,7 @@ type metadataJSON struct {
 	DocumentType  string      `json:"document_type,omitempty"`
 	Issuer        string      `json:"issuer,omitempty"`
 	EntityID      string      `json:"entity_id,omitempty"`
+	CategoryID    string      `json:"category_id,omitempty"`
 	DocumentDate  *string     `json:"document_date,omitempty"`
 	CoveredPeriod *periodJSON `json:"covered_period,omitempty"`
 	TaxYear       int         `json:"tax_year,omitempty"`
@@ -101,6 +102,7 @@ func encodeMetadata(m domain.Metadata) ([]byte, error) {
 		DocumentType: m.DocumentType,
 		Issuer:       m.Issuer,
 		EntityID:     string(m.EntityID),
+		CategoryID:   string(m.CategoryID),
 		TaxYear:      m.TaxYear,
 		References:   m.References,
 		Language:     m.Language,
@@ -140,6 +142,7 @@ func decodeMetadata(raw []byte) (domain.Metadata, error) {
 		DocumentType: stored.DocumentType,
 		Issuer:       stored.Issuer,
 		EntityID:     domain.ID(stored.EntityID),
+		CategoryID:   domain.ID(stored.CategoryID),
 		TaxYear:      stored.TaxYear,
 		References:   stored.References,
 		Language:     stored.Language,
