@@ -20,6 +20,7 @@ func TestMetadataJSONRoundTrip(t *testing.T) {
 		DocumentType:  "statement",
 		Issuer:        "Acme Bank",
 		EntityID:      domain.NewID(),
+		CategoryID:    domain.NewID(),
 		DocumentDate:  &documentDate,
 		CoveredPeriod: &period,
 		TaxYear:       2024,
@@ -37,7 +38,7 @@ func TestMetadataJSONRoundTrip(t *testing.T) {
 		t.Fatalf("encoded metadata is not valid JSON: %s", encoded)
 	}
 	// Stored keys are snake_case so the jsonb documents stay readable.
-	for _, key := range []string{"document_type", "covered_period", "document_date", "entity_id"} {
+	for _, key := range []string{"document_type", "covered_period", "document_date", "entity_id", "category_id"} {
 		if !strings.Contains(string(encoded), `"`+key+`"`) {
 			t.Errorf("encoded metadata lacks key %q: %s", key, encoded)
 		}

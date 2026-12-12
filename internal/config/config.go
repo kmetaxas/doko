@@ -92,9 +92,8 @@ type SourceConfig struct {
 
 // RoutingConfig configures routing rules.
 type RoutingConfig struct {
-	DestinationRoot string            `yaml:"destination_root"`
-	PathTemplate    string            `yaml:"path_template"`
-	Categories      map[string]string `yaml:"categories"`
+	DestinationRoot string `yaml:"destination_root"`
+	PathTemplate    string `yaml:"path_template"`
 }
 
 // AIConfig configures the AI provider (Ollama by default) used for

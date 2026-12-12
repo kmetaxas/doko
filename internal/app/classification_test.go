@@ -118,3 +118,33 @@ func containsReason(reasons []string, want string) bool {
 	}
 	return false
 }
+
+func TestClassifyDateFallsBackToCoveredPeriod(t *testing.T) {
+	start := time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC)
+	svc := &ClassificationService{
+		Classifier: &fakeClassifier{result: ports.ClassifyResult{
+			Metadata: domain.Metadata{
+				DocumentType:  "insurance_card",
+				EntityID:      "allianz",
+				CoveredPeriod: &domain.Period{Start: start},
+				// DocumentDate intentionally nil — the LLM found no issue date.
+			},
+			Confidence: 0.9,
+		}},
+		MinConfidence: 0.7,
+	}
+
+	outcome, err := svc.Classify(context.Background(), domain.NewID(), "text", nil)
+	if err != nil {
+		t.Fatalf("Classify: %v", err)
+	}
+	if outcome.Classification.Metadata.DocumentDate == nil {
+		t.Fatal("expected a fallback document date")
+	}
+	if !outcome.Classification.Metadata.DocumentDate.Equal(start) {
+		t.Fatalf("date = %v, want %v", outcome.Classification.Metadata.DocumentDate, start)
+	}
+	if outcome.NeedsReview {
+		t.Fatalf("unexpected needs_review: %v", outcome.Reasons)
+	}
+}

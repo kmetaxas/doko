@@ -6,14 +6,30 @@ import (
 	"github.com/kmetaxas/doko/internal/domain"
 )
 
+// CategoryRef is a filing category offered to the classifier, with its nested
+// path.
+type CategoryRef struct {
+	ID   domain.ID
+	Path string
+	Name string
+}
+
 // ClassifyRequest is the input to classification: extracted text plus the
-// entity registry the model may resolve ownership against.
+// entity registry and category tree the model may resolve against.
 type ClassifyRequest struct {
 	// ExtractedText is the OCR/extracted content, with page markers retained so
 	// evidence can reference pages.
 	ExtractedText string
 	// Entities are the known people and companies for ownership resolution.
 	Entities []domain.Entity
+	// Categories are the existing filing categories the model may assign.
+	Categories []CategoryRef
+}
+
+// NewEntity is a proposal to create an entity that did not already exist.
+type NewEntity struct {
+	Name string
+	Kind domain.EntityKind
 }
 
 // ClassifyResult is a structured classification proposal. The AI never returns
@@ -23,6 +39,9 @@ type ClassifyResult struct {
 	Confidence  float64
 	Evidence    []string
 	Ambiguities []string
+	// NewEntity, when set, proposes creating a new entity (the model judged no
+	// existing entity matched). The caller may still deduplicate by name.
+	NewEntity *NewEntity
 	// Raw is the model's raw output, kept for debugging and prompt iteration.
 	Raw string
 }

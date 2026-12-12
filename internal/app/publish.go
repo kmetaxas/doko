@@ -12,12 +12,13 @@ import (
 // document it assembles the merged PDF and publishes it to the configured
 // destination. Documents that still need review are skipped, never filed.
 type PublishService struct {
-	Batches   ports.BatchRepository
-	Documents ports.DocumentRepository
-	Entities  ports.EntityRepository
-	Assembler *DocumentAssembler
-	Filing    *FilingService
-	Rule      domain.RoutingRule
+	Batches    ports.BatchRepository
+	Documents  ports.DocumentRepository
+	Entities   ports.EntityRepository
+	Assembler  *DocumentAssembler
+	Filing     *FilingService
+	Categories *CategoryService
+	Rule       domain.RoutingRule
 }
 
 // PublishResult summarizes a batch publication.
@@ -105,12 +106,20 @@ func (s *PublishService) PublishBatch(ctx context.Context, batchID domain.ID) (P
 				return result, fmt.Errorf("publish: assemble %s: %w", doc.ID, err)
 			}
 
+			categoryPath := ""
+			if rev.Metadata.CategoryID != "" && s.Categories != nil {
+				if p, err := s.Categories.Path(ctx, rev.Metadata.CategoryID); err == nil {
+					categoryPath = p
+				}
+			}
+
 			filingResult, err := s.Filing.File(ctx, FileRequest{
-				AssetID:    asset.ID,
-				DocumentID: doc.ID,
-				Rule:       s.Rule,
-				Metadata:   rev.Metadata,
-				Entity:     entity,
+				AssetID:      asset.ID,
+				DocumentID:   doc.ID,
+				CategoryPath: categoryPath,
+				Rule:         s.Rule,
+				Metadata:     rev.Metadata,
+				Entity:       entity,
 			})
 			if err != nil {
 				return result, fmt.Errorf("publish: file %s: %w", doc.ID, err)

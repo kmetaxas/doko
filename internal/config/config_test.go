@@ -56,9 +56,6 @@ routing:
 	if src.CopyMode != "move" || !src.ScanBatchMode {
 		t.Errorf("source fields not parsed: %+v", src)
 	}
-	if cfg.Routing.Categories["CCSS"] != "company_statements" {
-		t.Errorf("categories not parsed: %+v", cfg.Routing.Categories)
-	}
 }
 
 func TestDurationUnmarshal(t *testing.T) {

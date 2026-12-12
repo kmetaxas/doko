@@ -63,17 +63,13 @@ Top-level sections
     ``path_template``
         The folder/file pattern. Placeholders are filled from the document's
         classification — see below.
-    ``categories``
-        A map from document type to a folder segment, e.g.
-        ``CCSS: "statements"``. Types without a mapping use ``uncategorized``.
 
 ``ai``
     ``base_url`` — the model endpoint (``https://ollama.com`` for cloud,
     ``http://localhost:11434`` for local).
     ``model`` — the chat model used for classification and reconstruction.
     ``embedding_model`` / ``embedding_base_url`` — the embedding model and its
-    endpoint (may differ from the chat endpoint). Embeddings are not yet used,
-    but are configured for the upcoming search feature.
+    endpoint (may differ from the chat endpoint).
     ``min_confidence`` — below this, a classification is always routed to review
     (default ``0.7``).
 
@@ -102,7 +98,9 @@ Available placeholders:
 ``{entity}``
     The entity's name, sanitized into a path-safe segment.
 ``{category}``
-    The ``categories`` mapping for the document type.
+    The document's filing category, as its nested path (e.g.
+    ``finance/bank``). Categories are managed in the Web UI (or ``doko category``)
+    and assigned by the AI, not configured here.
 ``{year}``
     The document date's year (when the document was received).
 ``{tax_year}``
@@ -157,10 +155,6 @@ Example
     routing:
       destination_root: "./filed"
       path_template: "{scope}/{entity}/{category}/{year}/{document_date}_{issuer}_{document_type}_{short_id}.pdf"
-      categories:
-        CCSS: "statements"
-        invoice: "invoices"
-        bank_statement: "bank"
 
     ai:
       base_url: "https://ollama.com"

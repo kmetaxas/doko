@@ -37,6 +37,18 @@ Entities
 
 Registering entities makes classification and routing far more accurate.
 
+Categories
+----------
+
+.. code-block:: bash
+
+    doko category add --name "Finance"
+    doko category add --name "Bank" --parent <finance-id>   # nested
+    doko category list                                       # shows nested paths
+
+Categories are the filing folders documents land in. The AI assigns one to each
+document from this list; you can also correct it during review.
+
 Ingesting
 ---------
 

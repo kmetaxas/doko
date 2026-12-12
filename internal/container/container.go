@@ -37,6 +37,7 @@ type Container struct {
 	Indexing       *app.IndexingService
 	Search         *app.SearchService
 	Cleanup        *app.CleanupService
+	Categories     *app.CategoryService
 	Discard        *app.DiscardService
 
 	// Rule is the routing rule built from configuration, used for filing.
@@ -90,7 +91,6 @@ func New(ctx context.Context, cfg config.Config) (*Container, error) {
 	rule := domain.RoutingRule{
 		DestinationRoot: cfg.Routing.DestinationRoot,
 		PathTemplate:    cfg.Routing.PathTemplate,
-		Categories:      cfg.Routing.Categories,
 	}
 
 	ingester := &app.Ingester{
@@ -113,10 +113,14 @@ func New(ctx context.Context, cfg config.Config) (*Container, error) {
 		Languages: cfg.OCR.Languages,
 	}
 
+	categories := &app.CategoryService{Categories: store.Categories()}
+
 	classification := &app.ClassificationService{
 		Classifier:    classifier,
 		Model:         cfg.AI.Model,
 		PromptVersion: promptVersion,
+		Categories:    categories,
+		Entities:      store.Entities(),
 		MinConfidence: cfg.AI.MinConfidence,
 	}
 
@@ -158,12 +162,13 @@ func New(ctx context.Context, cfg config.Config) (*Container, error) {
 	}
 
 	publish := &app.PublishService{
-		Batches:   store.Batches(),
-		Documents: store.Documents(),
-		Entities:  store.Entities(),
-		Assembler: assembler,
-		Filing:    filing,
-		Rule:      rule,
+		Batches:    store.Batches(),
+		Documents:  store.Documents(),
+		Entities:   store.Entities(),
+		Assembler:  assembler,
+		Filing:     filing,
+		Categories: categories,
+		Rule:       rule,
 	}
 
 	review := &app.ReviewService{Documents: store.Documents()}
@@ -200,6 +205,7 @@ func New(ctx context.Context, cfg config.Config) (*Container, error) {
 		Indexing:        indexing,
 		Search:          search,
 		Cleanup:         cleanup,
+		Categories:      categories,
 		Discard:         discard,
 		Rule:            rule,
 		DestinationRoot: cfg.Routing.DestinationRoot,
@@ -268,4 +274,4 @@ func sourceFromConfig(sc config.SourceConfig) domain.Source {
 }
 
 // promptVersion is the classification prompt version recorded on proposals.
-const promptVersion = "doko.classify.v1"
+const promptVersion = "doko.classify.v3"

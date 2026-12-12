@@ -13,6 +13,7 @@ import (
 // values mean "leave unchanged".
 type ReviewCorrection struct {
 	EntityID     domain.ID
+	CategoryID   domain.ID
 	DocumentType string
 	Issuer       string
 	DocumentDate *time.Time
@@ -39,6 +40,9 @@ func (s *ReviewService) Review(ctx context.Context, documentID domain.ID, correc
 
 	if correction.EntityID != "" {
 		rev.Metadata.EntityID = correction.EntityID
+	}
+	if correction.CategoryID != "" {
+		rev.Metadata.CategoryID = correction.CategoryID
 	}
 	if correction.DocumentType != "" {
 		rev.Metadata.DocumentType = correction.DocumentType

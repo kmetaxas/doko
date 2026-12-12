@@ -54,9 +54,12 @@ type DocumentRevision struct {
 // Metadata is the set of classification fields that routing uses to place a
 // document.
 type Metadata struct {
-	DocumentType  string
-	Issuer        string
-	EntityID      ID
+	DocumentType string
+	Issuer       string
+	EntityID     ID
+	// CategoryID is the filing category the document was assigned to (empty
+	// means uncategorized).
+	CategoryID    ID
 	DocumentDate  *time.Time
 	CoveredPeriod *Period
 	TaxYear       int

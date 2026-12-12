@@ -20,8 +20,6 @@ type RoutingRule struct {
 	//
 	// Supported placeholders are listed in Render.
 	PathTemplate string
-	// Categories maps a document type to a category path segment.
-	Categories map[string]string
 }
 
 var (
@@ -51,21 +49,25 @@ func (e ErrMissingField) Error() string {
 	return fmt.Sprintf("routing: missing required field %q", e.Field)
 }
 
-// Render resolves the rule's template against the given metadata and entity
-// information. It returns an ErrMissingField if a referenced field is absent,
-// and sanitizes every segment so the result stays within the destination root.
-// The {scope} placeholder is derived from the entity's kind (person/company),
-// and {short_id} is a short, stable discriminator derived from docID so that
-// distinct documents that share issuer, type, and date never collide.
-func (r RoutingRule) Render(m Metadata, entity Entity, docID ID) (RenderedPath, error) {
+// Render resolves the rule's template against the given metadata, entity, and
+// resolved category path. It returns an ErrMissingField if a referenced field
+// is absent, and sanitizes every segment so the result stays within the
+// destination root. The {scope} placeholder is derived from the entity's kind
+// (person/company), {short_id} is a short, stable discriminator derived from
+// docID, and {category} is the document's nested category path (already
+// sanitized per segment, e.g. "finance/bank").
+func (r RoutingRule) Render(m Metadata, entity Entity, docID ID, categoryPath string) (RenderedPath, error) {
 	if entity.Name == "" {
 		return RenderedPath{}, ErrMissingField{Field: "entity"}
+	}
+	if categoryPath == "" {
+		categoryPath = "uncategorized"
 	}
 
 	fields := map[string]string{
 		"scope":         string(entity.Scope()),
 		"entity":        sanitizeSegment(entity.Name),
-		"category":      r.categoryFor(m),
+		"category":      categoryPath,
 		"document_type": sanitizeSegment(m.DocumentType),
 		"issuer":        sanitizeSegment(m.Issuer),
 		"language":      sanitizeSegment(m.Language),
@@ -95,13 +97,6 @@ func (r RoutingRule) Render(m Metadata, entity Entity, docID ID) (RenderedPath, 
 	return RenderedPath{Relative: out, Fields: fields}, nil
 }
 
-func (r RoutingRule) categoryFor(m Metadata) string {
-	if cat, ok := r.Categories[m.DocumentType]; ok {
-		return sanitizeSegment(cat)
-	}
-	return "uncategorized"
-}
-
 // shortID returns a short, stable, path-safe discriminator derived from a
 // document ID. It is the first 8 hexadecimal characters of the UUID: long
 // enough to disambiguate documents that otherwise share issuer, type, and
@@ -121,6 +116,12 @@ func shortID(id ID) string {
 // underscore, lowercases the result, and trims leading/trailing separators, so
 // a segment can never escape its directory or become empty.
 func sanitizeSegment(s string) string {
+	return SanitizeSegment(s)
+}
+
+// SanitizeSegment sanitizes a single path segment. It is exported for use by
+// the category path computation.
+func SanitizeSegment(s string) string {
 	s = unsafeSegment.ReplaceAllString(strings.TrimSpace(s), "_")
 	s = strings.ToLower(s)
 	s = strings.Trim(s, "._-")

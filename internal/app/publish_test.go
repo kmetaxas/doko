@@ -53,7 +53,6 @@ func TestPublishBatchFilesReadyAndSkipsReview(t *testing.T) {
 	rule := domain.RoutingRule{
 		DestinationRoot: "/filed",
 		PathTemplate:    "{scope}/{entity}/{category}/{year}/{document_date}_{issuer}_{document_type}.pdf",
-		Categories:      map[string]string{"invoice": "invoices"},
 	}
 
 	svc := &PublishService{

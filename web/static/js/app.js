@@ -93,6 +93,7 @@
       }
       throw new Error(msg + " (" + res.status + ")");
     }
+    if (res.status === 204) return null;
     return res.json();
   }
 
@@ -390,6 +391,12 @@
             el("span", {},
               esc(state.sourcesById.get(batch.source_id) || batch.source_id || "unknown source")
             ),
+            el("span", { class: "meta-sep" }, "·"),
+            el("span", {},
+              batch.files != null
+                ? batch.files + (batch.files === 1 ? " file" : " files")
+                : "—"
+            ),
           ]),
         ]),
         statusPill(meta, batch.status),
@@ -435,7 +442,9 @@
     if (!docs.length) {
       const hint =
         batch.status === "collecting"
-          ? "This batch is still collecting pages. No documents have been reconstructed yet."
+          ? (batch.files > 0
+              ? batch.files + (batch.files === 1 ? " file" : " files") + " ingested. Finish the batch to analyze them into documents."
+              : "This batch is still collecting pages. No documents have been reconstructed yet.")
           : "No documents have been reconstructed for this batch.";
       view.appendChild(
         emptyState("No documents", hint)
@@ -498,12 +507,14 @@
             : '<span class="cell-empty">—</span>'
         )
       );
+      const categoryLabel = d.category_path || d.category || "";
       row.appendChild(
         cell(
           "Entity",
           d.entity
             ? '<span class="cell-mono">' + esc(d.entity) + "</span>"
-            : '<span class="cell-empty">—</span>'
+            : '<span class="cell-empty">—</span>',
+          categoryLabel ? '<span class="cell-sub">' + esc(categoryLabel) + "</span>" : null
         )
       );
       row.appendChild(
@@ -811,7 +822,7 @@
     const sub = el("p", { class: "modal__sub" }, esc(doc.title || "Untitled"));
     const body = el("div", { class: "modal__body" });
 
-    body.appendChild(loadingState("Loading entities…"));
+    body.appendChild(loadingState("Loading…"));
 
     modal.appendChild(title);
     modal.appendChild(sub);
@@ -831,10 +842,10 @@
       document.removeEventListener("keydown", onKey);
     }
 
-    getJSON("/entities")
-      .then((entities) => {
+    Promise.all([getJSON("/entities"), getJSON("/categories")])
+      .then(([entities, categories]) => {
         body.innerHTML = "";
-        body.appendChild(buildReviewForm(doc, entities, done, close));
+        body.appendChild(buildReviewForm(doc, entities, categories, done, close));
       })
       .catch((err) => {
         body.innerHTML = "";
@@ -847,7 +858,7 @@
       });
   }
 
-  function buildReviewForm(doc, entities, onDone, close) {
+  function buildReviewForm(doc, entities, categories, onDone, close) {
     const form = el("form", { class: "review-form" });
 
     // Entity (primary control)
@@ -873,6 +884,24 @@
     if (doc.entity) {
       const match = entities.find((e) => e.name === doc.entity);
       if (match) entitySelect.value = match.id;
+    }
+
+    // Category (filing category)
+    const sortedCats = (categories || []).slice().sort((a, b) =>
+      (a.path || a.name).localeCompare(b.path || b.name)
+    );
+    const categorySelect = el("select", { class: "field", name: "category_id" });
+    categorySelect.appendChild(el("option", { value: "" }, "No category"));
+    for (const c of sortedCats) {
+      categorySelect.appendChild(el("option", { value: c.id }, esc(c.path || c.name)));
+    }
+    // Pre-select the current category if known.
+    if (doc.category_id) {
+      categorySelect.value = doc.category_id;
+    } else if (doc.category || doc.category_path) {
+      const current = doc.category_path || doc.category;
+      const match = sortedCats.find((c) => c.path === current || c.name === current);
+      if (match) categorySelect.value = match.id;
     }
 
     const docTypeInput = el("input", {
@@ -917,6 +946,19 @@
 
     form.appendChild(
       el("div", { class: "field-group" }, [
+        el("label", { class: "field-label", for: "f-category" }, "Category"),
+        categorySelect,
+        el(
+          "span",
+          { class: "field-hint" },
+          "Filing category. Leave “No category” to keep it unassigned."
+        ),
+      ])
+    );
+    categorySelect.id = "f-category";
+
+    form.appendChild(
+      el("div", { class: "field-group" }, [
         el("label", { class: "field-label", for: "f-type" }, "Document type"),
         docTypeInput,
       ])
@@ -947,6 +989,7 @@
       e.preventDefault();
       const body = {};
       if (entitySelect.value) body.entity_id = entitySelect.value;
+      if (categorySelect.value) body.category_id = categorySelect.value;
       const docType = docTypeInput.value.trim();
       const issuer = issuerInput.value.trim();
       const date = dateInput.value;
@@ -1164,6 +1207,309 @@
       );
     }
     view.appendChild(list);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * View: Categories
+   * ------------------------------------------------------------------ */
+  async function renderCategories() {
+    view.innerHTML = "";
+    view.appendChild(
+      el("div", { class: "page-head" }, [
+        el("h1", { class: "page-head__title" }, "Categories"),
+        el(
+          "p",
+          { class: "page-head__subtitle" },
+          "The filing category tree. Documents are filed into these folders when approved."
+        ),
+      ])
+    );
+    view.appendChild(loadingState("Loading categories…"));
+
+    let categories;
+    try {
+      categories = await getJSON("/categories");
+    } catch (err) {
+      view.innerHTML = "";
+      view.appendChild(
+        el("div", { class: "page-head" }, [el("h1", { class: "page-head__title" }, "Categories")])
+      );
+      view.appendChild(errorState(err));
+      return;
+    }
+
+    view.innerHTML = "";
+    view.appendChild(
+      el("div", { class: "page-head" }, [
+        el("h1", { class: "page-head__title" }, "Categories"),
+        el(
+          "p",
+          { class: "page-head__subtitle" },
+          "The filing category tree. Documents are filed into these folders when approved."
+        ),
+      ])
+    );
+
+    view.appendChild(el("div", { class: "section-label" }, "Add category"));
+    view.appendChild(buildAddCategoryForm(categories));
+
+    if (!categories.length) {
+      view.appendChild(
+        emptyState(
+          "No categories yet",
+          "Add a category to start organizing where documents are filed."
+        )
+      );
+      return;
+    }
+
+    view.appendChild(
+      el("div", { class: "section-label" }, [
+        "Categories",
+        el("span", { class: "section-label__count" }, categories.length + " total"),
+      ])
+    );
+    view.appendChild(buildCategoryTree(categories));
+  }
+
+  function buildAddCategoryForm(categories) {
+    const form = el("form", { class: "entity-form" });
+
+    const nameInput = el("input", {
+      class: "field",
+      type: "text",
+      name: "name",
+      placeholder: "Category name (e.g. Bank)",
+      required: true,
+      autocomplete: "off",
+    });
+    const parentSelect = buildParentSelect(categories, "", null);
+    const addBtn = el("button", { class: "btn btn--primary", type: "submit" }, "Add category");
+
+    form.appendChild(nameInput);
+    form.appendChild(parentSelect);
+    form.appendChild(addBtn);
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = nameInput.value.trim();
+      if (!name) return;
+      setBusy(addBtn, true, "Adding…");
+      try {
+        await postJSONBody("/categories", {
+          name: name,
+          parent_id: parentSelect.value || "",
+        });
+        toast("Category added.", "success");
+        await renderCategories();
+      } catch (err) {
+        setBusy(addBtn, false);
+        toast(err.message, "error");
+      }
+    });
+
+    return form;
+  }
+
+  function buildParentSelect(categories, selectedId, excludeIds) {
+    const select = el("select", { class: "field", name: "parent_id" });
+    select.appendChild(el("option", { value: "" }, "— root —"));
+    const sorted = categories
+      .slice()
+      .sort((a, b) => (a.path || a.name).localeCompare(b.path || b.name));
+    for (const c of sorted) {
+      if (excludeIds && excludeIds.has(c.id)) continue;
+      const opt = el("option", { value: c.id }, esc(c.path || c.name));
+      if (c.id === selectedId) opt.selected = true;
+      select.appendChild(opt);
+    }
+    return select;
+  }
+
+  function buildCategoryTree(categories) {
+    const byParent = new Map();
+    for (const c of categories) {
+      const key = c.parent_id || "";
+      if (!byParent.has(key)) byParent.set(key, []);
+      byParent.get(key).push(c);
+    }
+    for (const arr of byParent.values()) {
+      arr.sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    const rows = [];
+    function walk(parentKey, depth) {
+      const children = byParent.get(parentKey) || [];
+      for (const c of children) {
+        rows.push({ cat: c, depth: depth });
+        walk(c.id, depth + 1);
+      }
+    }
+    walk("", 0);
+
+    const tree = el("div", { class: "cat-tree" });
+    for (const { cat, depth } of rows) {
+      tree.appendChild(buildCatRow(cat, depth, categories));
+    }
+    return tree;
+  }
+
+  function buildCatRow(cat, depth, categories) {
+    const row = el("div", {
+      class: "cat-row",
+      style: "padding-left:" + (16 + depth * 26) + "px",
+    });
+    row.appendChild(el("span", { class: "cat-row__name" }, esc(cat.name)));
+    row.appendChild(el("span", { class: "cat-row__path" }, esc(cat.path || cat.name)));
+
+    const actions = el("div", { class: "cat-row__actions" });
+    actions.appendChild(
+      el(
+        "button",
+        { class: "btn btn--ghost btn--review", type: "button", onclick: () => editCategoryModal(cat, categories) },
+        "Edit"
+      )
+    );
+    actions.appendChild(
+      el(
+        "button",
+        { class: "btn btn--ghost btn--review", type: "button", onclick: () => requestDeleteCategory(cat, categories) },
+        "Delete"
+      )
+    );
+    row.appendChild(actions);
+    return row;
+  }
+
+  function requestDeleteCategory(cat, categories) {
+    const children = categories.filter((c) => c.parent_id === cat.id);
+    if (children.length) {
+      toast(
+        "Cannot delete “" +
+          cat.name +
+          "” — delete " +
+          (children.length === 1 ? "its child" : "its " + children.length + " children") +
+          " first.",
+        "error"
+      );
+      return;
+    }
+    confirmModal({
+      title: "Delete category?",
+      body: "Delete “" + cat.name + "”? This cannot be undone.",
+      confirmLabel: "Delete",
+      onConfirm: () => doDeleteCategory(cat.id),
+    });
+  }
+
+  async function doDeleteCategory(id) {
+    await api("/categories/" + encodeURIComponent(id), { method: "DELETE" });
+    toast("Category deleted.", "success");
+    await renderCategories();
+  }
+
+  function editCategoryModal(cat, categories) {
+    modalRoot.innerHTML = "";
+    modalRoot.hidden = false;
+
+    const backdrop = el("div", { class: "modal-backdrop", onclick: close });
+
+    const form = el("form", { class: "review-form" });
+    const nameInput = el("input", {
+      class: "field",
+      type: "text",
+      value: cat.name,
+      autocomplete: "off",
+    });
+    const descendants = collectDescendants(categories, cat.id);
+    const exclude = new Set([cat.id, ...descendants]);
+    const parentSelect = buildParentSelect(categories, cat.parent_id || "", exclude);
+
+    form.appendChild(
+      el("div", { class: "field-group" }, [
+        el("label", { class: "field-label" }, "Name"),
+        nameInput,
+      ])
+    );
+    form.appendChild(
+      el("div", { class: "field-group" }, [
+        el("label", { class: "field-label" }, "Parent"),
+        parentSelect,
+        el(
+          "span",
+          { class: "field-hint" },
+          "Move this category under a different parent, or choose “— root —”."
+        ),
+      ])
+    );
+
+    const saveBtn = el("button", { class: "btn btn--primary", type: "submit" }, "Save");
+    const cancelBtn = el("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Cancel");
+    form.appendChild(el("div", { class: "modal__actions" }, [cancelBtn, saveBtn]));
+
+    const modal = el("div", { class: "modal", role: "dialog", "aria-modal": "true" }, [
+      el("h2", { class: "modal__title" }, "Edit category"),
+      el("p", { class: "modal__sub" }, esc(cat.path || cat.name)),
+      el("div", { class: "modal__body" }, form),
+    ]);
+
+    modalRoot.appendChild(backdrop);
+    modalRoot.appendChild(modal);
+
+    function onKey(e) {
+      if (e.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    function close() {
+      modalRoot.hidden = true;
+      modalRoot.innerHTML = "";
+      document.removeEventListener("keydown", onKey);
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = nameInput.value.trim();
+      if (!name) return;
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Saving…";
+      try {
+        await api("/categories/" + encodeURIComponent(cat.id), {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: name, parent_id: parentSelect.value || "" }),
+        });
+        toast("Category updated.", "success");
+        close();
+        await renderCategories();
+      } catch (err) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = "Save";
+        toast(err.message, "error");
+      }
+    });
+
+    nameInput.focus();
+    nameInput.select();
+  }
+
+  function collectDescendants(categories, id) {
+    const byParent = new Map();
+    for (const c of categories) {
+      const key = c.parent_id || "";
+      if (!byParent.has(key)) byParent.set(key, []);
+      byParent.get(key).push(c.id);
+    }
+    const result = [];
+    const stack = [id];
+    while (stack.length) {
+      const cur = stack.pop();
+      const kids = byParent.get(cur) || [];
+      for (const kid of kids) {
+        result.push(kid);
+        stack.push(kid);
+      }
+    }
+    return result;
   }
 
   /* ------------------------------------------------------------------ *
@@ -1577,6 +1923,7 @@
     { match: /^#\/batches\/([^/]+)$/, handler: (m) => renderBatchDetail(decodeURIComponent(m[1])) },
     { match: /^#\/sources$/, handler: () => renderSources() },
     { match: /^#\/entities$/, handler: () => renderEntities() },
+    { match: /^#\/categories$/, handler: () => renderCategories() },
     { match: /^#\/search$/, handler: () => renderSearch() },
     { match: /^#\/batches$/, handler: () => renderBatches() },
     { match: /^#\/?$/, handler: () => renderBatches() },
@@ -1588,6 +1935,7 @@
       return "batches";
     if (/^#\/sources/.test(hash)) return "sources";
     if (/^#\/entities/.test(hash)) return "entities";
+    if (/^#\/categories/.test(hash)) return "categories";
     if (/^#\/search/.test(hash)) return "search";
     return "batches";
   }
