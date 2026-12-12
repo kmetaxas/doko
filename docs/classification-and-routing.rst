@@ -21,6 +21,12 @@ The classifier proposes, as separate dimensions:
 - Supporting page references.
 - Ambiguities or conflicting evidence.
 
+Beyond these fixed fields, the classifier also returns an ad-hoc ``extra``
+object: a schema-less set of key/value facts the model judged relevant to the
+specific document (for example account numbers, policy terms, or rates). Its
+keys are not fixed across documents, so it is stored in a separate JSONB column
+from the structured fields above rather than inside the predictable metadata.
+
 The ``language`` field records the document's actual language, while the
 ``title`` and ``description`` are always written in English so you can tell at a
 glance what any document is about regardless of where it came from.

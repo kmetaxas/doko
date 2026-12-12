@@ -132,6 +132,73 @@ func TestDecodeStringsRejectsNonArray(t *testing.T) {
 	}
 }
 
+func TestExtraRoundTrip(t *testing.T) {
+	tests := map[string]map[string]any{
+		"nil":   nil,
+		"empty": {},
+		"flat": {
+			"account_number": "DE00 1234 5678",
+			"policy_number":  "P-9001",
+			"amount_due":     1234.56,
+			"overdue":        true,
+		},
+		"nested": {
+			"parties": map[string]any{"issuer": "Acme", "counterparty": "Jane"},
+			"terms":   []any{"net-30", "annual"},
+		},
+	}
+
+	for name, want := range tests {
+		t.Run(name, func(t *testing.T) {
+			encoded, err := encodeExtra(want)
+			if err != nil {
+				t.Fatalf("encode extra: %v", err)
+			}
+			if !json.Valid(encoded) {
+				t.Fatalf("encoded extra is not valid JSON: %s", encoded)
+			}
+			if len(want) == 0 && string(encoded) != "{}" {
+				t.Errorf("encode extra = %s, want empty object", encoded)
+			}
+
+			got, err := decodeExtra(encoded)
+			if err != nil {
+				t.Fatalf("decode extra: %v", err)
+			}
+			if len(want) == 0 {
+				if len(got) != 0 {
+					t.Fatalf("decode extra = %#v, want empty", got)
+				}
+				return
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("extra round trip = %#v, want %#v", got, want)
+			}
+		})
+	}
+}
+
+func TestDecodeExtraToleratesNull(t *testing.T) {
+	for _, raw := range [][]byte{nil, []byte(`null`)} {
+		got, err := decodeExtra(raw)
+		if err != nil {
+			t.Fatalf("decode extra %q: %v", raw, err)
+		}
+		if len(got) != 0 {
+			t.Errorf("decode extra %q = %#v, want empty", raw, got)
+		}
+	}
+}
+
+func TestDecodeExtraRejectsNonObject(t *testing.T) {
+	if _, err := decodeExtra([]byte(`[]`)); err == nil {
+		t.Fatal("decode extra from array: want error, got nil")
+	}
+	if _, err := decodeExtra([]byte(`"string"`)); err == nil {
+		t.Fatal("decode extra from string: want error, got nil")
+	}
+}
+
 func TestDurationRoundTrip(t *testing.T) {
 	for _, want := range []time.Duration{0, 500 * time.Millisecond, 30 * time.Second, 5 * time.Minute, 24 * time.Hour} {
 		encoded := encodeDuration(want)

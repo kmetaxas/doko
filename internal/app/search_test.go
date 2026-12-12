@@ -44,6 +44,47 @@ func TestRRFFuseEmpty(t *testing.T) {
 	}
 }
 
+func TestGroupByDocumentKeepsOneHitPerDocument(t *testing.T) {
+	hits := []domain.SearchHit{
+		{ChunkID: "c1", DocumentID: "d1", Rank: 0.9, PageRefs: []domain.ID{"p1"}},
+		{ChunkID: "c2", DocumentID: "d1", Rank: 0.7, PageRefs: []domain.ID{"p2"}},
+		{ChunkID: "c3", DocumentID: "d2", Rank: 0.5, PageRefs: []domain.ID{"p1"}},
+		{ChunkID: "c4", DocumentID: "d1", Rank: 0.3, PageRefs: []domain.ID{"p1", "p3"}},
+	}
+
+	got := groupByDocument(hits)
+
+	if len(got) != 2 {
+		t.Fatalf("got %d hits, want 2 (one per document)", len(got))
+	}
+	// d1 has the highest-ranked chunk, so it leads.
+	if got[0].DocumentID != "d1" || got[1].DocumentID != "d2" {
+		t.Fatalf("order = %q, %q; want d1, d2", got[0].DocumentID, got[1].DocumentID)
+	}
+	// Representative is the top chunk, page refs merged (p1, p2, p3) in order.
+	if got[0].ChunkID != "c1" {
+		t.Fatalf("representative chunk = %q, want c1", got[0].ChunkID)
+	}
+	if got[0].Rank != 0.9 {
+		t.Fatalf("representative rank = %v, want 0.9", got[0].Rank)
+	}
+	wantRefs := []domain.ID{"p1", "p2", "p3"}
+	if len(got[0].PageRefs) != len(wantRefs) {
+		t.Fatalf("page refs = %v, want %v", got[0].PageRefs, wantRefs)
+	}
+	for i, r := range wantRefs {
+		if got[0].PageRefs[i] != r {
+			t.Fatalf("page refs = %v, want %v", got[0].PageRefs, wantRefs)
+		}
+	}
+}
+
+func TestGroupByDocumentEmpty(t *testing.T) {
+	if got := groupByDocument(nil); len(got) != 0 {
+		t.Fatalf("got %d hits, want 0", len(got))
+	}
+}
+
 type fakeEmbedder struct {
 	vectors [][]float32
 	err     error

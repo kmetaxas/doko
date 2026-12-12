@@ -40,6 +40,7 @@ func buildPrompt(req ports.ClassifyRequest) string {
 	b.WriteString("  \"language\": string,              // ISO 639-1 code of the document text, e.g. \"en\"\n")
 	b.WriteString("  \"title\": string,                 // short human-readable title\n")
 	b.WriteString("  \"description\": string,           // one or two sentences describing the document\n")
+	b.WriteString("  \"extra\": object,                 // ad-hoc key/value metadata relevant to this document; {} when none\n")
 	b.WriteString("  \"confidence\": number,             // your confidence in this classification, 0.0 to 1.0\n")
 	b.WriteString("  \"evidence\": string[],            // short verbatim excerpts or page hints supporting the result\n")
 	b.WriteString("  \"ambiguities\": string[]          // concerns a human should check, empty if none\n")
@@ -73,7 +74,12 @@ func buildPrompt(req ports.ClassifyRequest) string {
 	b.WriteString("- Write \"title\" and \"description\" in English regardless of the document's\n")
 	b.WriteString("  original language; \"language\" still records the document's actual ISO 639-1\n")
 	b.WriteString("  code.\n")
-	b.WriteString("- Do not add fields and do not wrap the object in an array.\n\n")
+	b.WriteString("- \"extra\" holds document-specific facts that the fixed fields above do not\n")
+	b.WriteString("  capture, such as account numbers, policy terms, rates, or deadlines. Use any\n")
+	b.WriteString("  key names that fit this document; keep values short and factual. Return an\n")
+	b.WriteString("  empty object {} when nothing is worth recording. Do not duplicate the fixed\n")
+	b.WriteString("  fields.\n")
+	b.WriteString("- Do not add fields other than \"extra\" and do not wrap the object in an array.\n\n")
 
 	b.WriteString("KNOWN ENTITIES\n")
 	if len(req.Entities) == 0 {

@@ -13,7 +13,7 @@ import (
 
 // classificationColumns is the column list every classification query selects,
 // in the order scanClassification expects.
-const classificationColumns = `id, document_id, metadata, evidence, ambiguities,
+const classificationColumns = `id, document_id, metadata, extra, evidence, ambiguities,
 	model, prompt_version, confidence, status, created_at`
 
 // ClassificationRepository persists domain.Classification values in the
@@ -40,6 +40,10 @@ func (r *ClassificationRepository) Save(ctx context.Context, classification doma
 	if err != nil {
 		return domain.Classification{}, err
 	}
+	extra, err := encodeExtra(classification.Extra)
+	if err != nil {
+		return domain.Classification{}, err
+	}
 	evidence, err := encodeStrings(classification.Evidence)
 	if err != nil {
 		return domain.Classification{}, err
@@ -55,15 +59,16 @@ func (r *ClassificationRepository) Save(ctx context.Context, classification doma
 
 	const query = `
 insert into classifications (
-    id, document_id, metadata, evidence, ambiguities,
+    id, document_id, metadata, extra, evidence, ambiguities,
     model, prompt_version, confidence, status, created_at
-) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 returning ` + classificationColumns
 
 	saved, err := scanClassification(r.pool.QueryRow(ctx, query,
 		string(classification.ID),
 		string(classification.DocumentID),
 		metadata,
+		extra,
 		evidence,
 		ambiguities,
 		classification.Model,
@@ -113,6 +118,7 @@ func scanClassification(row rowScanner) (domain.Classification, error) {
 		id             string
 		documentID     string
 		metadata       []byte
+		extra          []byte
 		evidence       []byte
 		ambiguities    []byte
 		status         string
@@ -122,6 +128,7 @@ func scanClassification(row rowScanner) (domain.Classification, error) {
 		&id,
 		&documentID,
 		&metadata,
+		&extra,
 		&evidence,
 		&ambiguities,
 		&classification.Model,
@@ -142,6 +149,10 @@ func scanClassification(row rowScanner) (domain.Classification, error) {
 		return domain.Classification{}, err
 	}
 	classification.Metadata = decodedMetadata
+
+	if classification.Extra, err = decodeExtra(extra); err != nil {
+		return domain.Classification{}, err
+	}
 
 	if classification.Evidence, err = decodeStrings(evidence); err != nil {
 		return domain.Classification{}, err

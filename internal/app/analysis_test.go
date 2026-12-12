@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -126,6 +127,8 @@ func TestAnalysisAnalyzesBatch(t *testing.T) {
 
 	docDate := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
 	classifications := &fakeClassificationRepo{}
+	documents := newFakeDocRepo()
+	extra := map[string]any{"invoice_number": "INV-42", "vat_rate": 0.19}
 	svc := &AnalysisService{
 		Batches: batches,
 		Extraction: &ExtractionService{
@@ -143,12 +146,13 @@ func TestAnalysisAnalyzesBatch(t *testing.T) {
 		Classification: &ClassificationService{
 			Classifier: &fakeClassifier{result: ports.ClassifyResult{
 				Metadata:   domain.Metadata{DocumentType: "invoice", Issuer: "Acme", EntityID: "acme", DocumentDate: &docDate},
+				Extra:      extra,
 				Confidence: 0.95,
 			}},
 			MinConfidence: 0.7,
 		},
 		Entities:        &fakeEntityRepo{},
-		Documents:       newFakeDocRepo(),
+		Documents:       documents,
 		Classifications: classifications,
 	}
 
@@ -169,6 +173,21 @@ func TestAnalysisAnalyzesBatch(t *testing.T) {
 	}
 	if len(classifications.classifications) != 1 {
 		t.Fatalf("classifications = %d, want 1", len(classifications.classifications))
+	}
+	if !reflect.DeepEqual(classifications.classifications[0].Extra, extra) {
+		t.Errorf("classification extra = %#v, want %#v", classifications.classifications[0].Extra, extra)
+	}
+	if len(documents.revisions) != 1 {
+		t.Fatalf("revisions saved = %d, want 1", len(documents.revisions))
+	}
+	var rev domain.DocumentRevision
+	for _, rs := range documents.revisions {
+		if len(rs) == 1 {
+			rev = rs[0]
+		}
+	}
+	if !reflect.DeepEqual(rev.Extra, extra) {
+		t.Errorf("revision extra = %#v, want %#v", rev.Extra, extra)
 	}
 }
 

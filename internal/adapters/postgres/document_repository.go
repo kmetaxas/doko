@@ -17,7 +17,7 @@ import (
 const documentColumns = `id, batch_id, status, title, filed_path, created_at, updated_at`
 
 // revisionColumns is the column list every revision query selects.
-const revisionColumns = `id, document_id, revision_number, metadata, created_at`
+const revisionColumns = `id, document_id, revision_number, metadata, extra, created_at`
 
 // DocumentRepository persists domain.Document values and their revisions in the
 // documents, document_revisions and document_revision_pages tables.
@@ -159,6 +159,10 @@ func (r *DocumentRepository) SaveRevision(ctx context.Context, rev domain.Docume
 	if err != nil {
 		return domain.DocumentRevision{}, err
 	}
+	extra, err := encodeExtra(rev.Extra)
+	if err != nil {
+		return domain.DocumentRevision{}, err
+	}
 	if rev.CreatedAt.IsZero() {
 		rev.CreatedAt = time.Now().UTC()
 	}
@@ -171,8 +175,8 @@ func (r *DocumentRepository) SaveRevision(ctx context.Context, rev domain.Docume
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	const insertRevision = `
-insert into document_revisions (id, document_id, revision_number, metadata, created_at)
-values ($1, $2, $3, $4, $5)
+insert into document_revisions (id, document_id, revision_number, metadata, extra, created_at)
+values ($1, $2, $3, $4, $5, $6)
 returning created_at`
 
 	if err := tx.QueryRow(ctx, insertRevision,
@@ -180,6 +184,7 @@ returning created_at`
 		string(rev.DocumentID),
 		rev.RevisionNumber,
 		metadata,
+		extra,
 		rev.CreatedAt,
 	).Scan(&rev.CreatedAt); err != nil {
 		return domain.DocumentRevision{}, fmt.Errorf("postgres: insert document revision: %w", err)
@@ -285,9 +290,10 @@ func scanRevision(row rowScanner) (domain.DocumentRevision, error) {
 		documentID     string
 		revisionNumber int
 		metadata       []byte
+		extra          []byte
 	)
 
-	if err := row.Scan(&id, &documentID, &revisionNumber, &metadata, &rev.CreatedAt); err != nil {
+	if err := row.Scan(&id, &documentID, &revisionNumber, &metadata, &extra, &rev.CreatedAt); err != nil {
 		return domain.DocumentRevision{}, err
 	}
 
@@ -300,5 +306,9 @@ func scanRevision(row rowScanner) (domain.DocumentRevision, error) {
 		return domain.DocumentRevision{}, err
 	}
 	rev.Metadata = decoded
+
+	if rev.Extra, err = decodeExtra(extra); err != nil {
+		return domain.DocumentRevision{}, err
+	}
 	return rev, nil
 }

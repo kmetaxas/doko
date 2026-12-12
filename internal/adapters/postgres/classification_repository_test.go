@@ -28,10 +28,16 @@ func TestClassificationSaveListByDocument(t *testing.T) {
 		TaxYear:      2024,
 		Language:     "en",
 	}
+	firstExtra := map[string]any{
+		"account_number": "DE00 1234 5678 9012",
+		"balance":        1234.56,
+		"overdue":        false,
+	}
 
 	first, err := repo.Save(ctx, domain.Classification{
 		DocumentID:    doc.ID,
 		Metadata:      firstMetadata,
+		Extra:         firstExtra,
 		Evidence:      []string{"page 1: account number", "page 2: total"},
 		Ambiguities:   []string{"issuer name unclear"},
 		Model:         "test-model",
@@ -79,6 +85,9 @@ func TestClassificationSaveListByDocument(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Metadata, firstMetadata) {
 		t.Errorf("metadata = %#v, want %#v", got.Metadata, firstMetadata)
+	}
+	if !reflect.DeepEqual(got.Extra, firstExtra) {
+		t.Errorf("extra = %#v, want %#v", got.Extra, firstExtra)
 	}
 	if !reflect.DeepEqual(got.Evidence, []string{"page 1: account number", "page 2: total"}) {
 		t.Errorf("evidence = %#v, want the saved evidence", got.Evidence)

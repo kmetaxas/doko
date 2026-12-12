@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -56,6 +57,7 @@ func TestClassifyParsesWellFormedResponse(t *testing.T) {
 		"language": "en",
 		"title": "March invoice",
 		"description": "Invoice for consulting services in March.",
+		"extra": {"invoice_number": "INV-2024-001", "vat_rate": 0.19, "paid": false},
 		"confidence": 0.92,
 		"evidence": ["Invoice date: 2024-03-15", "Page 1"],
 		"ambiguities": ["Tax year inferred from the invoice date."]
@@ -95,7 +97,7 @@ func TestClassifyParsesWellFormedResponse(t *testing.T) {
 	if len(got.Messages) != 1 || got.Messages[0].Role != "user" {
 		t.Fatalf("messages = %+v, want one user message", got.Messages)
 	}
-	for _, want := range []string{promptVersion, "Acme Holdings LLC", "Jane Doe", "ACC-42", "Page 1", "in English"} {
+	for _, want := range []string{promptVersion, "Acme Holdings LLC", "Jane Doe", "ACC-42", "Page 1", "in English", "extra"} {
 		if !strings.Contains(got.Messages[0].Content, want) {
 			t.Errorf("prompt missing %q", want)
 		}
@@ -137,6 +139,14 @@ func TestClassifyParsesWellFormedResponse(t *testing.T) {
 	}
 	if meta.Description != "Invoice for consulting services in March." {
 		t.Errorf("Description = %q", meta.Description)
+	}
+	wantExtra := map[string]any{
+		"invoice_number": "INV-2024-001",
+		"vat_rate":       0.19,
+		"paid":           false,
+	}
+	if !reflect.DeepEqual(result.Extra, wantExtra) {
+		t.Errorf("Extra = %#v, want %#v", result.Extra, wantExtra)
 	}
 	if result.Confidence != 0.92 {
 		t.Errorf("Confidence = %v, want 0.92", result.Confidence)

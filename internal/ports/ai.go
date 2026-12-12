@@ -35,9 +35,12 @@ type NewEntity struct {
 // ClassifyResult is a structured classification proposal. The AI never returns
 // a filesystem path; routing rules translate approved metadata into one.
 type ClassifyResult struct {
-	Metadata    domain.Metadata
-	Confidence  float64
-	Evidence    []string
+	Metadata   domain.Metadata
+	Confidence float64
+	Evidence   []string
+	// Extra is ad-hoc, schema-less metadata the model judged relevant to the
+	// document. It has no fixed fields; keys vary per document.
+	Extra       map[string]any
 	Ambiguities []string
 	// NewEntity, when set, proposes creating a new entity (the model judged no
 	// existing entity matched). The caller may still deduplicate by name.

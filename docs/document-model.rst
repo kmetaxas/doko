@@ -53,6 +53,15 @@ reconstruction unless a user explicitly approves another treatment. Blank pages
 may be omitted from derived outputs, but remain preserved and traceable in the
 originals.
 
+Ad-hoc metadata
+---------------
+
+A document revision also carries an ``extra`` JSONB field for ad-hoc metadata
+the classification model chooses per document. Unlike the structured metadata
+fields (document type, issuer, dates, and so on), ``extra`` has no fixed schema:
+its keys are decided by the model and vary from one document to the next, so it
+is stored separately from the predictable fields.
+
 Storage boundary
 ----------------
 

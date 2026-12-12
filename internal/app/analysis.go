@@ -146,6 +146,7 @@ func (s *AnalysisService) analyzeDocument(ctx context.Context, batchID domain.ID
 		RevisionNumber: 1,
 		PageRefs:       refs,
 		Metadata:       outcome.Classification.Metadata,
+		Extra:          outcome.Classification.Extra,
 		CreatedAt:      now,
 	}
 	if _, err := s.Documents.SaveRevision(ctx, rev); err != nil {

@@ -149,11 +149,16 @@ func TestDocumentSaveAndLoadRevisions(t *testing.T) {
 		{PageID: pageOne},
 		{PageID: pageTwo, Rotation: 180},
 	}
+	secondExtra := map[string]any{
+		"account_number": "DE00 9876 5432 1098",
+		"notes":          "annual summary",
+	}
 	second, err := repo.SaveRevision(ctx, domain.DocumentRevision{
 		DocumentID:     doc.ID,
 		RevisionNumber: 2,
 		PageRefs:       secondPageRefs,
 		Metadata:       secondMetadata,
+		Extra:          secondExtra,
 	})
 	if err != nil {
 		t.Fatalf("save second revision: %v", err)
@@ -172,6 +177,9 @@ func TestDocumentSaveAndLoadRevisions(t *testing.T) {
 	}
 	if !reflect.DeepEqual(latest.Metadata, secondMetadata) {
 		t.Errorf("metadata = %#v, want %#v", latest.Metadata, secondMetadata)
+	}
+	if !reflect.DeepEqual(latest.Extra, secondExtra) {
+		t.Errorf("extra = %#v, want %#v", latest.Extra, secondExtra)
 	}
 	if !latest.CreatedAt.Equal(second.CreatedAt) {
 		t.Errorf("created_at = %v, want %v", latest.CreatedAt, second.CreatedAt)

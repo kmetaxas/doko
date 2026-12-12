@@ -15,7 +15,7 @@ import (
 // promptVersion identifies the classification prompt and its output contract.
 // Bump it whenever the prompt or the JSON schema changes so stored results and
 // evaluations can be attributed to a known prompt revision.
-const promptVersion = "doko.classify.v3"
+const promptVersion = "doko.classify.v4"
 
 // dateLayout is the only date format the classifier accepts from the model.
 const dateLayout = "2006-01-02"
@@ -54,23 +54,24 @@ type chatResponse struct {
 // classification is the JSON object the model is instructed to emit. Date
 // fields are strings because they may be null; they are parsed separately.
 type classification struct {
-	DocumentType       string   `json:"document_type"`
-	Issuer             string   `json:"issuer"`
-	Entity             string   `json:"entity"`
-	EntityKind         string   `json:"entity_kind"`
-	EntityIsNew        bool     `json:"entity_is_new"`
-	Category           string   `json:"category"`
-	DocumentDate       string   `json:"document_date"`
-	CoveredPeriodStart string   `json:"covered_period_start"`
-	CoveredPeriodEnd   string   `json:"covered_period_end"`
-	TaxYear            int      `json:"tax_year"`
-	References         []string `json:"references"`
-	Language           string   `json:"language"`
-	Title              string   `json:"title"`
-	Description        string   `json:"description"`
-	Confidence         float64  `json:"confidence"`
-	Evidence           []string `json:"evidence"`
-	Ambiguities        []string `json:"ambiguities"`
+	DocumentType       string         `json:"document_type"`
+	Issuer             string         `json:"issuer"`
+	Entity             string         `json:"entity"`
+	EntityKind         string         `json:"entity_kind"`
+	EntityIsNew        bool           `json:"entity_is_new"`
+	Category           string         `json:"category"`
+	DocumentDate       string         `json:"document_date"`
+	CoveredPeriodStart string         `json:"covered_period_start"`
+	CoveredPeriodEnd   string         `json:"covered_period_end"`
+	TaxYear            int            `json:"tax_year"`
+	References         []string       `json:"references"`
+	Language           string         `json:"language"`
+	Title              string         `json:"title"`
+	Description        string         `json:"description"`
+	Extra              map[string]any `json:"extra"`
+	Confidence         float64        `json:"confidence"`
+	Evidence           []string       `json:"evidence"`
+	Ambiguities        []string       `json:"ambiguities"`
 }
 
 // Classify asks the chat model to propose structured metadata for a document.
@@ -122,6 +123,7 @@ func (c *Client) Classify(ctx context.Context, req ports.ClassifyRequest) (ports
 	result.Confidence = out.Confidence
 	result.Evidence = trimAll(out.Evidence)
 	result.Ambiguities = trimAll(out.Ambiguities)
+	result.Extra = out.Extra
 
 	if out.EntityIsNew && strings.TrimSpace(out.Entity) != "" {
 		result.NewEntity = &ports.NewEntity{

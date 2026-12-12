@@ -48,7 +48,10 @@ type DocumentRevision struct {
 	RevisionNumber int
 	PageRefs       []PageRef
 	Metadata       Metadata
-	CreatedAt      time.Time
+	// Extra is ad-hoc, schema-less metadata carried forward from the approved
+	// classification. It has no fixed fields; the keys vary per document.
+	Extra     map[string]any
+	CreatedAt time.Time
 }
 
 // Metadata is the set of classification fields that routing uses to place a

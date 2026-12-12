@@ -56,6 +56,35 @@ func decodeStrings(raw []byte) ([]string, error) {
 	return values, nil
 }
 
+// encodeExtra renders ad-hoc, schema-less metadata as JSON for a jsonb column.
+// A nil map is stored as an empty JSON object so the column can stay NOT NULL.
+func encodeExtra(extra map[string]any) ([]byte, error) {
+	if extra == nil {
+		return []byte("{}"), nil
+	}
+	encoded, err := json.Marshal(extra)
+	if err != nil {
+		return nil, fmt.Errorf("postgres: encode extra metadata: %w", err)
+	}
+	return encoded, nil
+}
+
+// decodeExtra reads a JSON object of ad-hoc metadata from a jsonb column. An
+// empty or JSON null value decodes to an empty map.
+func decodeExtra(raw []byte) (map[string]any, error) {
+	if len(raw) == 0 {
+		return map[string]any{}, nil
+	}
+	var extra map[string]any
+	if err := json.Unmarshal(raw, &extra); err != nil {
+		return nil, fmt.Errorf("postgres: decode extra metadata: %w", err)
+	}
+	if extra == nil {
+		return map[string]any{}, nil
+	}
+	return extra, nil
+}
+
 // encodeDuration renders a duration in its canonical Go form ("30s", "5m0s").
 func encodeDuration(d time.Duration) string {
 	return d.String()

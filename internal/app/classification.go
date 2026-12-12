@@ -73,6 +73,7 @@ func (s *ClassificationService) Classify(ctx context.Context, documentID domain.
 		ID:            domain.NewID(),
 		DocumentID:    documentID,
 		Metadata:      result.Metadata,
+		Extra:         result.Extra,
 		Evidence:      result.Evidence,
 		Ambiguities:   result.Ambiguities,
 		Model:         s.Model,
