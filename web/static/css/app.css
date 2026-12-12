@@ -1014,6 +1014,125 @@ a {
   font-family: var(--font-mono);
 }
 
+/* --- Reader modal variant (scrollable extracted-text viewer) --- */
+
+.modal--reader {
+  max-width: 760px;
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.modal__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 24px 24px 0;
+}
+
+.modal__head .modal__sub {
+  margin-bottom: 0;
+}
+
+.modal__close {
+  appearance: none;
+  background: transparent;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink-muted);
+  width: 32px;
+  height: 32px;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.modal__close:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+  border-color: var(--ink-faint);
+}
+
+.modal--reader .modal__body {
+  margin: 0;
+  padding: 16px 24px 24px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline-strong) transparent;
+}
+
+.modal--reader .modal__body::-webkit-scrollbar {
+  width: 10px;
+}
+
+.modal--reader .modal__body::-webkit-scrollbar-thumb {
+  background: var(--hairline-strong);
+  border-radius: 999px;
+  border: 2px solid var(--surface);
+}
+
+.modal--reader .modal__body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.text-page {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  overflow: hidden;
+  margin: 0 0 16px;
+}
+
+.text-page:last-child {
+  margin-bottom: 0;
+}
+
+.text-page__head {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  padding: 8px 14px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.text-page__text {
+  margin: 0;
+  padding: 14px 16px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.text-page__blank {
+  padding: 18px 16px;
+  font-size: 13.5px;
+  font-style: italic;
+  color: var(--ink-faint);
+}
+
+/* Extracted-text trigger on the document detail page. */
+.detail-text-actions {
+  padding: 16px 18px;
+  display: flex;
+  align-items: center;
+}
+
 /* =========================================================================
    Forms (review + add entity)
    ========================================================================= */
@@ -1380,6 +1499,12 @@ a {
 .detail-field:last-of-type .detail-field__label,
 .detail-field:last-of-type .detail-field__value {
   border-bottom: none;
+}
+
+/* Extra (ad-hoc) metadata values may hold compact JSON that has no spaces. */
+.detail-fields--extra .cell-mono {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .ref-list {

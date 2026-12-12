@@ -828,6 +828,68 @@
     });
   }
 
+  function textViewerModal(doc) {
+    modalRoot.innerHTML = "";
+    modalRoot.hidden = false;
+
+    const backdrop = el("div", { class: "modal-backdrop", onclick: close });
+
+    const header = el("div", { class: "modal__head" }, [
+      el("div", {}, [
+        el("h2", { class: "modal__title" }, "Extracted text"),
+        el("p", { class: "modal__sub" }, esc(doc.title || "Untitled")),
+      ]),
+      el(
+        "button",
+        { class: "modal__close", "aria-label": "Close", onclick: close },
+        "✕"
+      ),
+    ]);
+
+    const body = el("div", { class: "modal__body" });
+
+    const pages = doc.page_texts || [];
+    for (const page of pages) {
+      if (!page) continue;
+      const num = page.number != null ? page.number : 0;
+      const text = (page.text || "").trim();
+      const blank = !!page.blank || !text;
+      const block = el("section", { class: "text-page" }, [
+        el("div", { class: "text-page__head" }, "Page " + num),
+      ]);
+      if (blank) {
+        block.appendChild(el("div", { class: "text-page__blank" }, "Blank page"));
+      } else {
+        block.appendChild(el("pre", { class: "text-page__text" }, text));
+      }
+      body.appendChild(block);
+    }
+
+    if (!pages.length) {
+      body.appendChild(el("p", { class: "cell-empty" }, "No extracted text."));
+    }
+
+    const modal = el(
+      "div",
+      { class: "modal modal--reader", role: "dialog", "aria-modal": "true" },
+      [header, body]
+    );
+
+    modalRoot.appendChild(backdrop);
+    modalRoot.appendChild(modal);
+
+    function onKey(e) {
+      if (e.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+
+    function close() {
+      modalRoot.hidden = true;
+      modalRoot.innerHTML = "";
+      document.removeEventListener("keydown", onKey);
+    }
+  }
+
   function reviewModal(doc, batchId, onDone) {
     const done = onDone || (() => renderBatchDetail(batchId));
     modalRoot.innerHTML = "";
@@ -1840,6 +1902,52 @@
       ])
     );
 
+    // Extra (ad-hoc, schema-less) metadata captured during classification.
+    const extra = doc.extra;
+    if (extra && typeof extra === "object" && Object.keys(extra).length) {
+      const extraFields = Object.entries(extra).map(([key, value]) => [
+        key,
+        formatExtraValue(value),
+        true,
+      ]);
+      view.appendChild(
+        el("section", { class: "detail-panel" }, [
+          el("div", { class: "section-label" }, "Extra metadata"),
+          el(
+            "div",
+            { class: "detail-fields detail-fields--extra" },
+            extraFields.map(([label, value, isMono]) =>
+              detailField(label, value, isMono)
+            )
+          ),
+        ])
+      );
+    }
+
+    // Extracted (OCR) text — opened in a scrollable viewer to avoid clutter.
+    const pageTexts = doc.page_texts || [];
+    const hasText = pageTexts.some((p) => p && p.text && p.text.trim());
+    view.appendChild(
+      el("section", { class: "detail-panel" }, [
+        el("div", { class: "section-label" }, "Extracted text"),
+        el(
+          "div",
+          { class: "detail-text-actions" },
+          hasText
+            ? el(
+                "button",
+                {
+                  class: "btn btn--ghost",
+                  type: "button",
+                  onclick: () => textViewerModal(doc),
+                },
+                "View extracted text"
+              )
+            : el("span", { class: "cell-empty" }, "No extracted text.")
+        ),
+      ])
+    );
+
     // References.
     const refs = doc.references || [];
     view.appendChild(
@@ -1912,6 +2020,12 @@
         ])
       );
     }
+  }
+
+  function formatExtraValue(value) {
+    if (value == null) return "";
+    if (typeof value === "object") return JSON.stringify(value);
+    return String(value);
   }
 
   function detailField(label, value, isMono) {

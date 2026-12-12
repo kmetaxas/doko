@@ -465,21 +465,32 @@ func searchDocuments(c *container.Container) echo.HandlerFunc {
 
 // documentDetailJSON is the full detail of one document.
 type documentDetailJSON struct {
-	ID            string   `json:"id"`
-	BatchID       string   `json:"batch_id"`
-	Title         string   `json:"title"`
-	Status        string   `json:"status"`
-	DocumentType  string   `json:"document_type,omitempty"`
-	Issuer        string   `json:"issuer,omitempty"`
-	Date          string   `json:"date,omitempty"`
-	Entity        string   `json:"entity,omitempty"`
-	Description   string   `json:"description,omitempty"`
-	Language      string   `json:"language,omitempty"`
-	TaxYear       int      `json:"tax_year"`
-	CoveredPeriod string   `json:"covered_period,omitempty"`
-	References    []string `json:"references"`
-	Pages         int      `json:"pages"`
-	FiledPath     string   `json:"filed_path,omitempty"`
+	ID            string         `json:"id"`
+	BatchID       string         `json:"batch_id"`
+	Title         string         `json:"title"`
+	Status        string         `json:"status"`
+	DocumentType  string         `json:"document_type,omitempty"`
+	Issuer        string         `json:"issuer,omitempty"`
+	Date          string         `json:"date,omitempty"`
+	Entity        string         `json:"entity,omitempty"`
+	Description   string         `json:"description,omitempty"`
+	Language      string         `json:"language,omitempty"`
+	TaxYear       int            `json:"tax_year"`
+	CoveredPeriod string         `json:"covered_period,omitempty"`
+	References    []string       `json:"references"`
+	Extra         map[string]any `json:"extra,omitempty"`
+	Pages         int            `json:"pages"`
+	FiledPath     string         `json:"filed_path,omitempty"`
+	PageTexts     []pageTextJSON `json:"page_texts,omitempty"`
+}
+
+// pageTextJSON is the extracted/OCR'd content of a single page within a
+// document, in the document's page order.
+type pageTextJSON struct {
+	Number     int     `json:"number"`
+	Text       string  `json:"text"`
+	Blank      bool    `json:"blank"`
+	Confidence float64 `json:"confidence,omitempty"`
 }
 
 // getDocument returns the full detail of a single document, resolved from its
@@ -532,9 +543,39 @@ func getDocument(c *container.Container) echo.HandlerFunc {
 					out.Entity = e.Name
 				}
 			}
+			if len(rev.Extra) > 0 {
+				out.Extra = rev.Extra
+			}
+			if pageTexts, err := resolvePageTexts(ctx.Request().Context(), c.Store.Pages(), rev.PageRefs); err == nil {
+				out.PageTexts = pageTexts
+			}
 		}
 		return ctx.JSON(http.StatusOK, out)
 	}
+}
+
+// resolvePageTexts loads the OCR'd text for each page referenced by a
+// document revision, preserving the order of refs. Pages that no longer exist
+// (ports.ErrNotFound) are skipped defensively so a missing page does not fail
+// the whole document detail request.
+func resolvePageTexts(ctx context.Context, pages ports.SourcePageRepository, refs []domain.PageRef) ([]pageTextJSON, error) {
+	out := make([]pageTextJSON, 0, len(refs))
+	for i, ref := range refs {
+		page, err := pages.Get(ctx, ref.PageID)
+		if err != nil {
+			if errors.Is(err, ports.ErrNotFound) {
+				continue
+			}
+			return nil, err
+		}
+		out = append(out, pageTextJSON{
+			Number:     i + 1,
+			Text:       page.Text,
+			Blank:      page.Blank,
+			Confidence: page.Confidence,
+		})
+	}
+	return out, nil
 }
 
 // getDocumentFile serves the filed PDF of a document, inline.
