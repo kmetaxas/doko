@@ -93,12 +93,18 @@ never overwrites an existing file.
 The entity registry
 -------------------
 
-Classification is far more reliable when Doko knows who your documents concern.
-Register each person and company once::
+Doko keeps a registry of the people and companies your documents concern.
+Classification resolves each document's ownership against this list — and when
+no registered entity fits, the AI **creates a new one automatically** (no
+approval needed). It is instructed to recognize that a department, division, or
+related legal entity is the same parent ("SWT - Strom" and "SWT - Parken" are
+both just "SWT"; "Allianz Direct Lebensversicherung" is "Allianz Direct"), so it
+does not create duplicates for corporate structure.
+
+You can still add or correct entities yourself::
 
     doko entity add --name "Acme S.A." --kind company
     doko entity add --name "Jane Doe" --kind person
 
-The model then resolves a document's ownership against this list. A document it
-cannot attribute to a known entity is flagged ``needs_review`` rather than being
-silently filed as "personal".
+and you can change any auto-assigned entity during review. A document the model
+cannot attribute to anyone at all is flagged ``needs_review``.

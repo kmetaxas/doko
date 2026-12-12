@@ -39,6 +39,10 @@ func Register(e *echo.Echo, c *container.Container) {
 	api.GET("/documents/:id", getDocument(c))
 	api.GET("/documents/:id/file", getDocumentFile(c))
 	api.GET("/search", searchDocuments(c))
+	api.GET("/categories", listCategories(c))
+	api.POST("/categories", createCategory(c))
+	api.PATCH("/categories/:id", updateCategory(c))
+	api.DELETE("/categories/:id", deleteCategory(c))
 }
 
 // --- response types ---
@@ -62,6 +66,7 @@ type batchJSON struct {
 	Status    string         `json:"status"`
 	SourceID  string         `json:"source_id"`
 	Notes     []string       `json:"notes"`
+	Files     int            `json:"files"`
 	Documents []documentJSON `json:"documents,omitempty"`
 }
 
@@ -74,6 +79,8 @@ type documentJSON struct {
 	Date         string `json:"date"`
 	Issuer       string `json:"issuer"`
 	Description  string `json:"description,omitempty"`
+	CategoryID   string `json:"category_id"`
+	Category     string `json:"category"`
 	Pages        int    `json:"pages"`
 }
 
@@ -194,7 +201,11 @@ func listBatches(c *container.Container) echo.HandlerFunc {
 		}
 		out := make([]batchJSON, 0, len(batches))
 		for _, b := range batches {
-			out = append(out, batchJSON{ID: string(b.ID), Status: string(b.Status), SourceID: string(b.SourceID), Notes: b.Notes})
+			row := batchJSON{ID: string(b.ID), Status: string(b.Status), SourceID: string(b.SourceID), Notes: b.Notes}
+			if assets, err := c.Store.Batches().Assets(ctx.Request().Context(), b.ID); err == nil {
+				row.Files = len(assets)
+			}
+			out = append(out, row)
 		}
 		return ctx.JSON(http.StatusOK, out)
 	}
@@ -213,6 +224,10 @@ func getBatch(c *container.Container) echo.HandlerFunc {
 
 		out := batchJSON{ID: string(batch.ID), Status: string(batch.Status), SourceID: string(batch.SourceID), Notes: batch.Notes}
 
+		if assets, err := c.Store.Batches().Assets(ctx.Request().Context(), id); err == nil {
+			out.Files = len(assets)
+		}
+
 		docs, err := c.Store.Documents().ListByBatch(ctx.Request().Context(), id)
 		if err != nil {
 			return errJSON(err)
@@ -230,6 +245,12 @@ func getBatch(c *container.Container) echo.HandlerFunc {
 				if rev.Metadata.EntityID != "" {
 					if e, err := c.Store.Entities().Get(ctx.Request().Context(), rev.Metadata.EntityID); err == nil {
 						dj.Entity = e.Name
+					}
+				}
+				if rev.Metadata.CategoryID != "" {
+					dj.CategoryID = string(rev.Metadata.CategoryID)
+					if path, err := c.Categories.Path(ctx.Request().Context(), rev.Metadata.CategoryID); err == nil {
+						dj.Category = path
 					}
 				}
 			}
@@ -299,6 +320,7 @@ func reopenBatch(c *container.Container) echo.HandlerFunc {
 // optional; empty values leave the existing classification unchanged.
 type reviewRequest struct {
 	EntityID     string `json:"entity_id"`
+	CategoryID   string `json:"category_id"`
 	DocumentType string `json:"document_type"`
 	Issuer       string `json:"issuer"`
 	Date         string `json:"date"`
@@ -323,6 +345,13 @@ func reviewDocument(c *container.Container) echo.HandlerFunc {
 				return echo.NewHTTPError(http.StatusBadRequest, "invalid entity_id")
 			}
 			correction.EntityID = entityID
+		}
+		if req.CategoryID != "" {
+			categoryID, err := domain.ParseID(req.CategoryID)
+			if err != nil {
+				return echo.NewHTTPError(http.StatusBadRequest, "invalid category_id")
+			}
+			correction.CategoryID = categoryID
 		}
 		correction.DocumentType = req.DocumentType
 		correction.Issuer = req.Issuer
@@ -540,4 +569,92 @@ func confined(root, dest string) bool {
 		return false
 	}
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// categoryJSON is a category with its nested path.
+type categoryJSON struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	ParentID string `json:"parent_id"`
+	Path     string `json:"path"`
+}
+
+// categoryRequest is the body for creating or updating a category.
+type categoryRequest struct {
+	Name     string `json:"name"`
+	ParentID string `json:"parent_id"`
+}
+
+func listCategories(c *container.Container) echo.HandlerFunc {
+	return func(ctx echo.Context) error {
+		categories, err := c.Categories.WithPaths(ctx.Request().Context())
+		if err != nil {
+			return errJSON(err)
+		}
+		out := make([]categoryJSON, 0, len(categories))
+		for _, cat := range categories {
+			out = append(out, categoryJSON{ID: string(cat.ID), Name: cat.Name, ParentID: string(cat.ParentID), Path: cat.Path})
+		}
+		return ctx.JSON(http.StatusOK, out)
+	}
+}
+
+func createCategory(c *container.Container) echo.HandlerFunc {
+	return func(ctx echo.Context) error {
+		var req categoryRequest
+		if err := ctx.Bind(&req); err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+		}
+		name := strings.TrimSpace(req.Name)
+		if name == "" {
+			return echo.NewHTTPError(http.StatusBadRequest, "name is required")
+		}
+		category, err := c.Categories.Create(ctx.Request().Context(), domain.Category{
+			ID:       domain.NewID(),
+			Name:     name,
+			ParentID: domain.ID(strings.TrimSpace(req.ParentID)),
+		})
+		if err != nil {
+			return errJSON(err)
+		}
+		return ctx.JSON(http.StatusOK, categoryJSON{ID: string(category.ID), Name: category.Name, ParentID: string(category.ParentID)})
+	}
+}
+
+func updateCategory(c *container.Container) echo.HandlerFunc {
+	return func(ctx echo.Context) error {
+		id, err := domain.ParseID(ctx.Param("id"))
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "invalid category id")
+		}
+		var req categoryRequest
+		if err := ctx.Bind(&req); err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+		}
+		name := strings.TrimSpace(req.Name)
+		if name == "" {
+			return echo.NewHTTPError(http.StatusBadRequest, "name is required")
+		}
+		if err := c.Categories.Update(ctx.Request().Context(), domain.Category{
+			ID:       id,
+			Name:     name,
+			ParentID: domain.ID(strings.TrimSpace(req.ParentID)),
+		}); err != nil {
+			return errJSON(err)
+		}
+		return ctx.JSON(http.StatusOK, categoryJSON{ID: string(id), Name: name, ParentID: strings.TrimSpace(req.ParentID)})
+	}
+}
+
+func deleteCategory(c *container.Container) echo.HandlerFunc {
+	return func(ctx echo.Context) error {
+		id, err := domain.ParseID(ctx.Param("id"))
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "invalid category id")
+		}
+		if err := c.Categories.Delete(ctx.Request().Context(), id); err != nil {
+			return errJSON(err)
+		}
+		return ctx.NoContent(http.StatusNoContent)
+	}
 }

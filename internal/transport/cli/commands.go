@@ -501,3 +501,69 @@ func newCleanupCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&configPath, "config", "c", "doko.yaml", "path to configuration file")
 	return cmd
 }
+
+func newCategoryCmd() *cobra.Command {
+	var configPath string
+
+	cmd := &cobra.Command{
+		Use:   "category",
+		Short: "Manage filing categories",
+	}
+
+	add := &cobra.Command{
+		Use:   "add",
+		Short: "Add a category (optionally nested under a parent)",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, _, err := loadContainer(cmd, configPath)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+
+			name, _ := cmd.Flags().GetString("name")
+			parent, _ := cmd.Flags().GetString("parent")
+			if name == "" {
+				return fmt.Errorf("--name is required")
+			}
+			category, err := c.Categories.Create(cmd.Context(), domain.Category{
+				ID:       domain.NewID(),
+				Name:     name,
+				ParentID: domain.ID(parent),
+			})
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "added category %s (%s)\n", category.Name, category.ID)
+			return nil
+		},
+	}
+	add.Flags().String("name", "", "category name")
+	add.Flags().String("parent", "", "parent category id (optional)")
+
+	list := &cobra.Command{
+		Use:   "list",
+		Short: "List categories with their nested paths",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, _, err := loadContainer(cmd, configPath)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+
+			categories, err := c.Categories.WithPaths(cmd.Context())
+			if err != nil {
+				return err
+			}
+			for _, category := range categories {
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", category.Path, category.ID)
+			}
+			return nil
+		},
+	}
+
+	cmd.PersistentFlags().StringVarP(&configPath, "config", "c", "doko.yaml", "path to configuration file")
+	cmd.AddCommand(add, list)
+	return cmd
+}

@@ -57,6 +57,9 @@ type classification struct {
 	DocumentType       string   `json:"document_type"`
 	Issuer             string   `json:"issuer"`
 	Entity             string   `json:"entity"`
+	EntityKind         string   `json:"entity_kind"`
+	EntityIsNew        bool     `json:"entity_is_new"`
+	Category           string   `json:"category"`
 	DocumentDate       string   `json:"document_date"`
 	CoveredPeriodStart string   `json:"covered_period_start"`
 	CoveredPeriodEnd   string   `json:"covered_period_end"`
@@ -110,7 +113,7 @@ func (c *Client) Classify(ctx context.Context, req ports.ClassifyRequest) (ports
 		return result, fmt.Errorf("ollama: classify: decode model output: %w", err)
 	}
 
-	metadata, err := out.metadata(req.Entities)
+	metadata, err := out.metadata(req.Entities, req.Categories)
 	if err != nil {
 		return result, fmt.Errorf("ollama: classify: %w", err)
 	}
@@ -119,13 +122,22 @@ func (c *Client) Classify(ctx context.Context, req ports.ClassifyRequest) (ports
 	result.Confidence = out.Confidence
 	result.Evidence = trimAll(out.Evidence)
 	result.Ambiguities = trimAll(out.Ambiguities)
+
+	if out.EntityIsNew && strings.TrimSpace(out.Entity) != "" {
+		result.NewEntity = &ports.NewEntity{
+			Name: strings.TrimSpace(out.Entity),
+			Kind: domain.EntityKind(strings.TrimSpace(out.EntityKind)),
+		}
+		// The caller assigns the ID after creating the entity.
+		result.Metadata.EntityID = ""
+	}
 	return result, nil
 }
 
 // metadata converts the model's JSON shape into domain.Metadata. Empty or null
 // dates become nil (or a zero bound inside a partial period); malformed dates
 // are an error.
-func (o classification) metadata(entities []domain.Entity) (domain.Metadata, error) {
+func (o classification) metadata(entities []domain.Entity, categories []ports.CategoryRef) (domain.Metadata, error) {
 	meta := domain.Metadata{
 		DocumentType: strings.TrimSpace(o.DocumentType),
 		Issuer:       strings.TrimSpace(o.Issuer),
@@ -135,6 +147,7 @@ func (o classification) metadata(entities []domain.Entity) (domain.Metadata, err
 		Title:        strings.TrimSpace(o.Title),
 		Description:  strings.TrimSpace(o.Description),
 		EntityID:     resolveEntity(o.Entity, entities),
+		CategoryID:   resolveCategory(o.Category, categories),
 	}
 
 	documentDate, err := parseDate("document_date", o.DocumentDate)
@@ -194,6 +207,21 @@ func resolveEntity(name string, entities []domain.Entity) domain.ID {
 			if strings.EqualFold(strings.TrimSpace(alias), name) {
 				return entity.ID
 			}
+		}
+	}
+	return ""
+}
+
+// resolveCategory maps a model-reported category (name or full path) to a
+// category ID by case-insensitive match. No match returns the zero ID.
+func resolveCategory(value string, categories []ports.CategoryRef) domain.ID {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	for _, c := range categories {
+		if strings.EqualFold(c.Path, value) || strings.EqualFold(c.Name, value) {
+			return c.ID
 		}
 	}
 	return ""

@@ -40,12 +40,12 @@ func TestFilingServiceRendersAndPublishes(t *testing.T) {
 	svc := &FilingService{Assets: assets, Filer: filer}
 
 	req := FileRequest{
-		AssetID:    asset.ID,
-		DocumentID: domain.ID("fbd33bdb-c084-4924-b64e-312d50fc5ce9"),
+		AssetID:      asset.ID,
+		DocumentID:   domain.ID("fbd33bdb-c084-4924-b64e-312d50fc5ce9"),
+		CategoryPath: "statements",
 		Rule: domain.RoutingRule{
 			DestinationRoot: "/inbox",
 			PathTemplate:    "{scope}/{entity}/{category}/{year}/{document_date}_{issuer}_{document_type}_{short_id}.pdf",
-			Categories:      map[string]string{"CCSS": "statements"},
 		},
 		Metadata: domain.Metadata{
 			DocumentType: "CCSS",

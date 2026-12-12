@@ -17,9 +17,6 @@ func date(t *testing.T, s string) time.Time {
 func TestRenderResolvesTemplate(t *testing.T) {
 	rule := RoutingRule{
 		PathTemplate: "{scope}/{entity}/{category}/{year}/{document_date}_{issuer}_{document_type}_{short_id}.pdf",
-		Categories: map[string]string{
-			"CCSS": "company_statements",
-		},
 	}
 
 	docDate := date(t, "2026-11-03")
@@ -30,7 +27,7 @@ func TestRenderResolvesTemplate(t *testing.T) {
 		TaxYear:      2026,
 	}
 
-	got, err := rule.Render(m, Entity{Name: "Acme S.A.", Kind: EntityPerson}, ID("fbd33bdb-c084-4924-b64e-312d50fc5ce9"))
+	got, err := rule.Render(m, Entity{Name: "Acme S.A.", Kind: EntityPerson}, ID("fbd33bdb-c084-4924-b64e-312d50fc5ce9"), "company_statements")
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
@@ -46,11 +43,11 @@ func TestRenderShortIDDisambiguates(t *testing.T) {
 	docDate := date(t, "2026-11-03")
 	m := Metadata{Issuer: "CSSF", DocumentDate: &docDate}
 
-	a, err := rule.Render(m, Entity{Name: "Acme", Kind: EntityPerson}, ID("11111111-0000-0000-0000-000000000000"))
+	a, err := rule.Render(m, Entity{Name: "Acme", Kind: EntityPerson}, ID("11111111-0000-0000-0000-000000000000"), "")
 	if err != nil {
 		t.Fatalf("Render a: %v", err)
 	}
-	b, err := rule.Render(m, Entity{Name: "Acme", Kind: EntityPerson}, ID("22222222-0000-0000-0000-000000000000"))
+	b, err := rule.Render(m, Entity{Name: "Acme", Kind: EntityPerson}, ID("22222222-0000-0000-0000-000000000000"), "")
 	if err != nil {
 		t.Fatalf("Render b: %v", err)
 	}
@@ -67,7 +64,7 @@ func TestRenderShortIDEmptyFailsWhenReferenced(t *testing.T) {
 	docDate := date(t, "2026-11-03")
 	m := Metadata{Issuer: "CSSF", DocumentDate: &docDate}
 
-	if _, err := rule.Render(m, Entity{Name: "Acme", Kind: EntityPerson}, ID("")); err == nil {
+	if _, err := rule.Render(m, Entity{Name: "Acme", Kind: EntityPerson}, ID(""), ""); err == nil {
 		t.Fatal("expected ErrMissingField for empty short_id")
 	}
 }
@@ -77,7 +74,7 @@ func TestRenderCompanyScope(t *testing.T) {
 	docDate := date(t, "2026-11-03")
 	m := Metadata{DocumentType: "CCSS", DocumentDate: &docDate, TaxYear: 2026}
 
-	got, err := rule.Render(m, Entity{Name: "Acme S.A.", Kind: EntityCompany}, ID("fbd33bdb-c084-4924-b64e-312d50fc5ce9"))
+	got, err := rule.Render(m, Entity{Name: "Acme S.A.", Kind: EntityCompany}, ID("fbd33bdb-c084-4924-b64e-312d50fc5ce9"), "")
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
@@ -91,7 +88,7 @@ func TestRenderYearFallsBackToDocumentDate(t *testing.T) {
 	docDate := date(t, "2026-11-03")
 
 	// No tax year: {year} is the document date's year.
-	got, err := rule.Render(Metadata{DocumentDate: &docDate}, Entity{Name: "Acme", Kind: EntityPerson}, ID("fbd33bdb-c084-4924-b64e-312d50fc5ce9"))
+	got, err := rule.Render(Metadata{DocumentDate: &docDate}, Entity{Name: "Acme", Kind: EntityPerson}, ID("fbd33bdb-c084-4924-b64e-312d50fc5ce9"), "")
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
@@ -106,7 +103,7 @@ func TestRenderYearIsDocumentDateNotTaxYear(t *testing.T) {
 
 	// A tax assessment for 2023 received in 2026: {year} must be the receipt
 	// (document date) year, not the tax year it pertains to.
-	got, err := rule.Render(Metadata{DocumentDate: &docDate, TaxYear: 2023}, Entity{Name: "Acme", Kind: EntityPerson}, ID("fbd33bdb-c084-4924-b64e-312d50fc5ce9"))
+	got, err := rule.Render(Metadata{DocumentDate: &docDate, TaxYear: 2023}, Entity{Name: "Acme", Kind: EntityPerson}, ID("fbd33bdb-c084-4924-b64e-312d50fc5ce9"), "")
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
@@ -118,7 +115,7 @@ func TestRenderYearIsDocumentDateNotTaxYear(t *testing.T) {
 func TestRenderMissingField(t *testing.T) {
 	rule := RoutingRule{PathTemplate: "{entity}/{year}/x.pdf"}
 
-	_, err := rule.Render(Metadata{}, Entity{Name: "Acme", Kind: EntityPerson}, ID("fbd33bdb-c084-4924-b64e-312d50fc5ce9"))
+	_, err := rule.Render(Metadata{}, Entity{Name: "Acme", Kind: EntityPerson}, ID("fbd33bdb-c084-4924-b64e-312d50fc5ce9"), "")
 	if _, ok := err.(ErrMissingField); !ok {
 		t.Fatalf("expected ErrMissingField, got %v", err)
 	}
@@ -127,7 +124,7 @@ func TestRenderMissingField(t *testing.T) {
 func TestRenderMissingEntity(t *testing.T) {
 	rule := RoutingRule{PathTemplate: "{entity}/{year}.pdf"}
 
-	if _, err := rule.Render(Metadata{TaxYear: 2026}, Entity{}, ID("fbd33bdb-c084-4924-b64e-312d50fc5ce9")); err == nil {
+	if _, err := rule.Render(Metadata{TaxYear: 2026}, Entity{}, ID("fbd33bdb-c084-4924-b64e-312d50fc5ce9"), ""); err == nil {
 		t.Fatal("expected error for empty entity name")
 	}
 }

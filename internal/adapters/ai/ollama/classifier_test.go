@@ -273,3 +273,76 @@ func mustDate(t *testing.T, value string) time.Time {
 	}
 	return parsed
 }
+
+func TestResolveCategory(t *testing.T) {
+	categories := []ports.CategoryRef{
+		{ID: "c1", Path: "finance/bank", Name: "Bank"},
+		{ID: "c2", Path: "tax", Name: "Tax"},
+	}
+
+	if got := resolveCategory("finance/bank", categories); got != "c1" {
+		t.Errorf("resolveCategory(path) = %q, want c1", got)
+	}
+	if got := resolveCategory("Bank", categories); got != "c1" {
+		t.Errorf("resolveCategory(name) = %q, want c1", got)
+	}
+	if got := resolveCategory("nonexistent", categories); got != "" {
+		t.Errorf("resolveCategory(unknown) = %q, want empty", got)
+	}
+	if got := resolveCategory("", categories); got != "" {
+		t.Errorf("resolveCategory(empty) = %q, want empty", got)
+	}
+}
+
+func TestClassifyNewEntity(t *testing.T) {
+	modelOutput := `{
+		"document_type": "invoice",
+		"entity": "SWT",
+		"entity_kind": "company",
+		"entity_is_new": true,
+		"title": "SWT electricity bill"
+	}`
+
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		writeChatResponse(t, w, modelOutput)
+	})
+
+	result, err := client.Classify(context.Background(), ports.ClassifyRequest{ExtractedText: "x", Entities: nil})
+	if err != nil {
+		t.Fatalf("Classify: %v", err)
+	}
+	if result.NewEntity == nil {
+		t.Fatal("expected NewEntity")
+	}
+	if result.NewEntity.Name != "SWT" || result.NewEntity.Kind != domain.EntityCompany {
+		t.Fatalf("NewEntity = %+v", result.NewEntity)
+	}
+	if result.Metadata.EntityID != "" {
+		t.Fatalf("EntityID = %q, want empty for a new entity", result.Metadata.EntityID)
+	}
+}
+
+func TestClassifyExistingEntity(t *testing.T) {
+	modelOutput := `{
+		"document_type": "invoice",
+		"entity": "acme holdings llc",
+		"entity_is_new": false,
+		"title": "invoice"
+	}`
+
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		writeChatResponse(t, w, modelOutput)
+	})
+
+	entities := []domain.Entity{{ID: "ent-acme", Kind: domain.EntityCompany, Name: "Acme Holdings LLC"}}
+	result, err := client.Classify(context.Background(), ports.ClassifyRequest{ExtractedText: "x", Entities: entities})
+	if err != nil {
+		t.Fatalf("Classify: %v", err)
+	}
+	if result.NewEntity != nil {
+		t.Fatalf("NewEntity = %+v, want nil (existing entity)", result.NewEntity)
+	}
+	if result.Metadata.EntityID != "ent-acme" {
+		t.Fatalf("EntityID = %q, want ent-acme", result.Metadata.EntityID)
+	}
+}

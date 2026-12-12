@@ -86,6 +86,9 @@ func (s *Store) Assets() *AssetRepository { return NewAssetRepository(s.pool) }
 // Search returns the search repository.
 func (s *Store) Search() *SearchRepository { return NewSearchRepository(s.pool) }
 
+// Categories returns the category repository.
+func (s *Store) Categories() *CategoryRepository { return NewCategoryRepository(s.pool) }
+
 // Entities returns the entity registry repository.
 func (s *Store) Entities() *EntityRepository { return NewEntityRepository(s.pool) }
 

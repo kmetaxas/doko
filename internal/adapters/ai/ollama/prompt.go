@@ -28,7 +28,10 @@ func buildPrompt(req ports.ClassifyRequest) string {
 	b.WriteString("{\n")
 	b.WriteString("  \"document_type\": string,          // e.g. invoice, bank_statement, tax_assessment, contract, letter, receipt\n")
 	b.WriteString("  \"issuer\": string,                 // organisation or person that issued the document\n")
-	b.WriteString("  \"entity\": string,                 // exact name of a known entity from KNOWN ENTITIES, or \"\" if none/unknown\n")
+	b.WriteString("  \"entity\": string,                 // the entity name — see the entity rules below\n")
+	b.WriteString("  \"entity_kind\": string,            // \"person\" or \"company\" (only used when entity_is_new is true)\n")
+	b.WriteString("  \"entity_is_new\": boolean,         // true when the entity is genuinely new, false when it matches KNOWN ENTITIES\n")
+	b.WriteString("  \"category\": string,               // exact path from KNOWN CATEGORIES, or \"\" if none fits\n")
 	b.WriteString("  \"document_date\": string|null,    // YYYY-MM-DD of the document itself\n")
 	b.WriteString("  \"covered_period_start\": string|null, // YYYY-MM-DD start of the period the document covers\n")
 	b.WriteString("  \"covered_period_end\": string|null,   // YYYY-MM-DD end of that period\n")
@@ -46,8 +49,21 @@ func buildPrompt(req ports.ClassifyRequest) string {
 	b.WriteString("- Output valid JSON with exactly the keys above.\n")
 	b.WriteString("- Use null for dates you cannot determine; never invent a date.\n")
 	b.WriteString("- Use YYYY-MM-DD for every date.\n")
-	b.WriteString("- \"entity\" must be copied exactly from a name in KNOWN ENTITIES, or be \"\" when\n")
-	b.WriteString("  ownership is unknown or no registered entity matches.\n")
+	b.WriteString("- ENTITY RULES: decide which known person or company the document concerns.\n")
+	b.WriteString("  - If it matches a KNOWN ENTITY (by name or alias), set \"entity\" to that exact\n")
+	b.WriteString("    name and \"entity_is_new\" to false. Treat a department, division, or related\n")
+	b.WriteString("    legal entity as its known parent: \"SWT - Strom\", \"SWT - Parken\", and\n")
+	b.WriteString("    \"SWT Strom GmbH\" are all the known entity \"SWT\"; \"Allianz Direct\n")
+	b.WriteString("    Versicherungs-AG\" and \"Allianz Direct Lebensversicherung\" are all \"Allianz\n")
+	b.WriteString("    Direct\". Do not create a new entity for a department or legal structure.\n")
+	b.WriteString("  - If it is a genuinely new organisation or person not covered by any known\n")
+	b.WriteString("    entity, set \"entity\" to a clean canonical name, \"entity_kind\" to person or\n")
+	b.WriteString("    company, and \"entity_is_new\" to true. Only do this for a genuinely new\n")
+	b.WriteString("    entity, not for a variant spelling, abbreviation, or department.\n")
+	b.WriteString("  - If you cannot determine any owner at all, set \"entity\" to \"\" and\n")
+	b.WriteString("    \"entity_is_new\" to false.\n")
+	b.WriteString("- \"category\" must be copied exactly from a path in KNOWN CATEGORIES, or be \"\"\n")
+	b.WriteString("  when no existing category fits. Do not invent a new category.\n")
 	b.WriteString("- The issuer alone does not determine ownership; prefer the account holder or\n")
 	b.WriteString("  addressee, and record doubt in \"ambiguities\".\n")
 	b.WriteString("- Keep evidence excerpts short and verbatim; include page markers when present.\n")
@@ -58,7 +74,7 @@ func buildPrompt(req ports.ClassifyRequest) string {
 
 	b.WriteString("KNOWN ENTITIES\n")
 	if len(req.Entities) == 0 {
-		b.WriteString("(none registered; always use \"\" for entity)\n")
+		b.WriteString("(none registered; every entity is new — set entity_is_new to true)\n")
 	} else {
 		for _, entity := range req.Entities {
 			fmt.Fprintf(
@@ -69,6 +85,15 @@ func buildPrompt(req ports.ClassifyRequest) string {
 				oneLine(joinOrNone(entity.Identifiers)),
 				oneLine(joinOrNone(entity.Aliases)),
 			)
+		}
+	}
+
+	b.WriteString("\nKNOWN CATEGORIES\n")
+	if len(req.Categories) == 0 {
+		b.WriteString("(none registered; always use \"\" for category)\n")
+	} else {
+		for _, category := range req.Categories {
+			fmt.Fprintf(&b, "- %s\n", oneLine(category.Path))
 		}
 	}
 

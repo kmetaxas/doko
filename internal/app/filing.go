@@ -24,9 +24,12 @@ type FileRequest struct {
 	// distinct documents that share issuer, type, and date get distinct names,
 	// while re-filing the same document still collides (and is rejected).
 	DocumentID domain.ID
-	Rule       domain.RoutingRule
-	Metadata   domain.Metadata
-	Entity     domain.Entity
+	// CategoryPath is the document's nested category path (already sanitized
+	// per segment), or empty for uncategorized.
+	CategoryPath string
+	Rule         domain.RoutingRule
+	Metadata     domain.Metadata
+	Entity       domain.Entity
 }
 
 // FilingResult records a completed publication.
@@ -39,7 +42,7 @@ type FilingResult struct {
 
 // File renders the routing path and publishes the asset.
 func (s *FilingService) File(ctx context.Context, req FileRequest) (FilingResult, error) {
-	rendered, err := req.Rule.Render(req.Metadata, req.Entity, req.DocumentID)
+	rendered, err := req.Rule.Render(req.Metadata, req.Entity, req.DocumentID, req.CategoryPath)
 	if err != nil {
 		return FilingResult{}, fmt.Errorf("file: render path: %w", err)
 	}
