@@ -775,6 +775,24 @@
     }
   }
 
+  function confirmRemoveSource(s) {
+    const label = s.name || s.id;
+    confirmModal({
+      title: "Remove source?",
+      body:
+        "Remove “" + label + "” (" + (s.path || "") + ")? " +
+        "Its ingestion history will be deleted, but existing batches and documents are kept. This cannot be undone.",
+      confirmLabel: "Remove",
+      onConfirm: () => doRemoveSource(s.id),
+    });
+  }
+
+  async function doRemoveSource(id) {
+    await api("/sources/" + encodeURIComponent(id), { method: "DELETE" });
+    toast("Source removed.", "success");
+    await renderSources();
+  }
+
   function setBusy(btn, busy, label) {
     if (!btn) return;
     if (busy) {
@@ -1134,6 +1152,15 @@
               onclick: (e) => doIngest(s.id, e.currentTarget),
             },
             "Ingest"
+          ),
+          el(
+            "button",
+            {
+              class: "btn btn--ghost btn--ingest",
+              type: "button",
+              onclick: () => confirmRemoveSource(s),
+            },
+            "Remove"
           ),
         ])
       );

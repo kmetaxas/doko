@@ -39,6 +39,10 @@ func (f *fakeSourceRepo) List(ctx context.Context) ([]domain.Source, error) {
 	}
 	return out, nil
 }
+func (f *fakeSourceRepo) Delete(ctx context.Context, id domain.ID) error {
+	delete(f.sources, id)
+	return nil
+}
 
 // fakeScanner returns fixed candidates.
 type fakeScanner struct {

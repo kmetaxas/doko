@@ -41,6 +41,10 @@ type SourceRepository interface {
 	Save(ctx context.Context, src domain.Source) (domain.Source, error)
 	Get(ctx context.Context, id domain.ID) (domain.Source, error)
 	List(ctx context.Context) ([]domain.Source, error)
+	// Delete removes a source and its ingestion history. Batches and their
+	// documents are preserved (their source_id becomes empty); deleting a
+	// missing source is a no-op.
+	Delete(ctx context.Context, id domain.ID) error
 }
 
 // IngestionRepository records observed source-file occurrences.

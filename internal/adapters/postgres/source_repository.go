@@ -132,6 +132,16 @@ func (r *SourceRepository) List(ctx context.Context) ([]domain.Source, error) {
 	return sources, nil
 }
 
+// Delete removes a source by id. Its ingestion history is removed by
+// foreign-key cascade; batches and their documents are preserved (their
+// source_id is set to NULL). Deleting a missing source is a no-op.
+func (r *SourceRepository) Delete(ctx context.Context, id domain.ID) error {
+	if _, err := r.pool.Exec(ctx, `delete from sources where id = $1`, string(id)); err != nil {
+		return fmt.Errorf("postgres: delete source: %w", err)
+	}
+	return nil
+}
+
 // scanSource reads one sources row.
 func scanSource(row rowScanner) (domain.Source, error) {
 	var (

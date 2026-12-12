@@ -25,6 +25,7 @@ func Register(e *echo.Echo, c *container.Container) {
 	api := e.Group("/api")
 
 	api.GET("/sources", listSources(c))
+	api.DELETE("/sources/:id", deleteSource(c))
 	api.POST("/sources/:id/ingest", ingestSource(c))
 	api.GET("/entities", listEntities(c))
 	api.POST("/entities", addEntity(c))
@@ -176,6 +177,19 @@ func addEntity(c *container.Container) echo.HandlerFunc {
 			return errJSON(err)
 		}
 		return ctx.JSON(http.StatusOK, entityJSON{ID: string(entity.ID), Kind: string(entity.Kind), Name: entity.Name})
+	}
+}
+
+func deleteSource(c *container.Container) echo.HandlerFunc {
+	return func(ctx echo.Context) error {
+		id, err := domain.ParseID(ctx.Param("id"))
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "invalid source id")
+		}
+		if err := c.Store.Sources().Delete(ctx.Request().Context(), id); err != nil {
+			return errJSON(err)
+		}
+		return ctx.NoContent(http.StatusNoContent)
 	}
 }
 

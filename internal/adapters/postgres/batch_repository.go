@@ -207,12 +207,14 @@ order by ba.created_at, a.created_at`
 	return assets, nil
 }
 
-// scanBatch reads one scan_batches row.
+// scanBatch reads one scan_batches row. source_id is nullable: a source may be
+// removed after producing batches, in which case the batch survives with an
+// empty SourceID rather than being cascade-deleted.
 func scanBatch(row rowScanner) (domain.ScanBatch, error) {
 	var (
 		batch    domain.ScanBatch
 		id       string
-		sourceID string
+		sourceID *string
 		status   string
 		notes    []byte
 	)
@@ -222,7 +224,9 @@ func scanBatch(row rowScanner) (domain.ScanBatch, error) {
 	}
 
 	batch.ID = domain.ID(id)
-	batch.SourceID = domain.ID(sourceID)
+	if sourceID != nil {
+		batch.SourceID = domain.ID(*sourceID)
+	}
 	batch.Status = domain.BatchStatus(status)
 	decoded, err := decodeStrings(notes)
 	if err != nil {

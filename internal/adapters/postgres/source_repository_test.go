@@ -142,3 +142,60 @@ func TestSourceSaveRejectsInvalidID(t *testing.T) {
 		t.Fatal("save source with invalid id: want error, got nil")
 	}
 }
+
+func TestSourceDelete(t *testing.T) {
+	store := testStore(t)
+	ctx := t.Context()
+	repo := store.Sources()
+
+	a := saveSource(t, store, "scans")
+	b := saveSource(t, store, "archive")
+
+	if err := repo.Delete(ctx, a.ID); err != nil {
+		t.Fatalf("delete source: %v", err)
+	}
+
+	list, err := repo.List(ctx)
+	if err != nil {
+		t.Fatalf("list sources: %v", err)
+	}
+	if len(list) != 1 || list[0].ID != b.ID {
+		t.Fatalf("after delete, sources = %+v, want only %q", list, b.ID)
+	}
+
+	if _, err := repo.Get(ctx, a.ID); !errors.Is(err, ports.ErrNotFound) {
+		t.Fatalf("get deleted source: err = %v, want ports.ErrNotFound", err)
+	}
+
+	// Deleting a missing source is a no-op.
+	if err := repo.Delete(ctx, a.ID); err != nil {
+		t.Fatalf("delete missing source: %v", err)
+	}
+}
+
+func TestSourceDeletePreservesBatchesAndDocuments(t *testing.T) {
+	store := testStore(t)
+	ctx := t.Context()
+
+	src := saveSource(t, store, "scans")
+	batch := saveBatch(t, store, src.ID)
+	doc := saveDocument(t, store, batch.ID, "invoice.pdf")
+
+	if err := store.Sources().Delete(ctx, src.ID); err != nil {
+		t.Fatalf("delete source: %v", err)
+	}
+
+	// The batch must survive, with its source reference cleared.
+	got, err := store.Batches().Get(ctx, batch.ID)
+	if err != nil {
+		t.Fatalf("get batch after source delete: %v", err)
+	}
+	if got.SourceID != "" {
+		t.Errorf("batch source_id = %q, want empty (set null)", got.SourceID)
+	}
+
+	// The document must survive.
+	if _, err := store.Documents().Get(ctx, doc.ID); err != nil {
+		t.Fatalf("get document after source delete: %v", err)
+	}
+}

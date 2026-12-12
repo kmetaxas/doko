@@ -392,8 +392,44 @@ func newSourceCmd() *cobra.Command {
 		},
 	}
 
+	remove := &cobra.Command{
+		Use:   "remove <id-or-name>",
+		Short: "Remove a monitored source",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, _, err := loadContainer(cmd, configPath)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+
+			id, err := domain.ParseID(args[0])
+			if err != nil {
+				// Not a UUID; treat the argument as a source name.
+				sources, lerr := c.Store.Sources().List(cmd.Context())
+				if lerr != nil {
+					return lerr
+				}
+				for _, s := range sources {
+					if s.Name == args[0] {
+						id = s.ID
+						break
+					}
+				}
+				if id == "" {
+					return fmt.Errorf("no source named %q", args[0])
+				}
+			}
+			if err := c.Store.Sources().Delete(cmd.Context(), id); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "removed source %s\n", args[0])
+			return nil
+		},
+	}
+
 	cmd.PersistentFlags().StringVarP(&configPath, "config", "c", "doko.yaml", "path to configuration file")
-	cmd.AddCommand(add, list, sync)
+	cmd.AddCommand(add, list, sync, remove)
 	return cmd
 }
 
