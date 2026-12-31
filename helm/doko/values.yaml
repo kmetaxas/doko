@@ -32,9 +32,10 @@ serviceAccount:
 podAnnotations: {}
 podLabels: {}
 
-# The doko image must be glibc-based (e.g. built FROM debian:12-slim) when
-# tesseract.enabled is true, because the installed binaries are dynamically
-# linked and exec'd as subprocesses of the doko process.
+# The doko image must ship tesseract, poppler-utils, and matching tessdata
+# baked in (the repo Dockerfile does): doko OCR is exec-based, so the binaries
+# must be on PATH inside the container and are dynamically linked, requiring a
+# glibc-based image (e.g. built FROM debian:12-slim).
 podSecurityContext: {}
   # fsGroup: 1000
 
@@ -122,48 +123,13 @@ ollama:
     key: "OLLAMA_API_KEY"
 
 # ---------------------------------------------------------------------
-# Tesseract + Poppler tooling.
+# OCR (tesseract + Poppler).
 #
 # doko OCR is exec-based: it runs `tesseract` and `pdftoppm` as subprocesses,
-# so the binaries must exist on PATH inside the doko container. By default an
-# init container installs them from Debian packages and copies them (with
-# their shared libraries and tessdata) into a shared emptyDir that is
-# mounted into /opt/doko-tools, with PATH/LD_LIBRARY_PATH/TESSDATA_PREFIX
-# set accordingly. If your doko image already ships tesseract, set
-# enabled: false.
-tesseract:
-  enabled: true
-  image: "debian:12"
-  pullPolicy: IfNotPresent
-  packages:
-    - tesseract-ocr
-    - poppler-utils
-    - tesseract-ocr-eng
-    - tesseract-ocr-deu
-  binaries:
-    - /usr/bin/tesseract
-    - /usr/bin/pdftoppm
-  toolsDir: "/opt/doko-tools"
-  # Where the copied shared libraries land inside toolsDir. Adjust for arm64:
-  # /opt/doko-tools/usr/lib/aarch64-linux-gnu.
-  libDirs:
-    - /opt/doko-tools/lib/x86_64-linux-gnu
-    - /opt/doko-tools/usr/lib/x86_64-linux-gnu
-  tessdataPrefix: "/opt/doko-tools/usr/share/tesseract-ocr/5/tessdata"
-  # Replace the install script entirely if needed. It runs as `sh -ec`
-  # inside the tesseract.image container with an emptyDir mounted at /tools;
-  # everything it writes under /tools must preserve absolute paths
-  # (cp --parents is the easy way).
-  installCommand: ""
-  # Additional environment variables set on the doko container when enabled.
-  extraEnv: {}
-  resources: {}
-    # limits:
-    #   cpu: 500m
-    #   memory: 512Mi
-  # Security context applied to the install-tesseract init container only.
-  # Defaults to running as root (apt needs it).
-  initSecurityContext: {}
+# so the binaries must be baked into the doko image (the repo Dockerfile
+# installs tesseract-ocr, poppler-utils, and language packs at build time).
+# The chart installs nothing at runtime. `config.ocr.languages` below must
+# match the tessdata shipped in the image.
 
 # Image used by the render-config init container that injects the database
 # URL into doko.yaml at startup (busybox-style sh required).
@@ -265,7 +231,7 @@ config:
     timeout: 5m
   ocr:
     provider: tesseract
-    # Must match the tessdata installed via tesseract.packages.
+    # Must match the tessdata shipped in the doko image (see the Dockerfile).
     languages:
       - eng
       - deu

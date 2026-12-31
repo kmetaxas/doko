@@ -96,45 +96,6 @@ spec:
               readOnly: true
             - name: doko-config
               mountPath: /etc/doko
-        {{- if .Values.tesseract.enabled }}
-        # Install tesseract + poppler with their shared libraries and tessdata
-        # into a shared emptyDir. doko execs them as subprocesses, so the
-        # doko image must provide a glibc loader.
-        - name: install-tesseract
-          image: {{ .Values.tesseract.image }}
-          imagePullPolicy: {{ .Values.tesseract.pullPolicy | default "IfNotPresent" }}
-          {{- with .Values.tesseract.resources }}
-          resources:
-            {{- toYaml . | nindent 12 }}
-          {{- end }}
-          {{- with .Values.tesseract.initSecurityContext }}
-          securityContext:
-            {{- toYaml . | nindent 12 }}
-          {{- end }}
-          command: ["/bin/sh", "-ec"]
-          args:
-            - |
-              {{- if .Values.tesseract.installCommand }}
-              {{- .Values.tesseract.installCommand | nindent 14 }}
-              {{- else }}
-              set -eu
-              export DEBIAN_FRONTEND=noninteractive
-              apt-get update -qq
-              apt-get install -y -qq --no-install-recommends {{ join " " .Values.tesseract.packages }}
-              mkdir -p /tools
-              for bin in {{ join " " .Values.tesseract.binaries }}; do
-                cp --parents -L "$bin" /tools
-                ldd "$bin" | grep -oE '/[^[:space:]]+' | sort -u | while read -r lib; do
-                  cp --parents -L "$lib" /tools
-                done
-              done
-              # Language data (tessdata).
-              cp --parents -RL /usr/share/tesseract-ocr /tools
-              {{- end }}
-          volumeMounts:
-            - name: ocr-tools
-              mountPath: /tools
-        {{- end }}
       containers:
         - name: doko
           image: {{ include "doko.image" . }}
@@ -154,18 +115,6 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.ollama.apiKeySecret.name }}
                   key: {{ .Values.ollama.apiKeySecret.key | default "OLLAMA_API_KEY" }}
-            {{- end }}
-            {{- if .Values.tesseract.enabled }}
-            - name: PATH
-              value: {{ printf "%s/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" .Values.tesseract.toolsDir | quote }}
-            - name: LD_LIBRARY_PATH
-              value: {{ join ":" .Values.tesseract.libDirs | quote }}
-            - name: TESSDATA_PREFIX
-              value: {{ .Values.tesseract.tessdataPrefix | quote }}
-            {{- end }}
-            {{- range $key, $value := .Values.tesseract.extraEnv }}
-            - name: {{ $key }}
-              value: {{ $value | quote }}
             {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
@@ -202,11 +151,6 @@ spec:
             - name: doko-config
               mountPath: /etc/doko
               readOnly: true
-            {{- if .Values.tesseract.enabled }}
-            - name: ocr-tools
-              mountPath: {{ .Values.tesseract.toolsDir }}
-              readOnly: true
-            {{- end }}
             {{- range $name, $p := .Values.persistence }}
             - name: {{ $name }}
               mountPath: {{ $p.mountPath }}
@@ -224,10 +168,6 @@ spec:
             name: {{ include "doko.fullname" . }}-config
         - name: doko-config
           emptyDir: {}
-        {{- if .Values.tesseract.enabled }}
-        - name: ocr-tools
-          emptyDir: {}
-        {{- end }}
         {{- range $name, $p := .Values.persistence }}
         - name: {{ $name }}
           persistentVolumeClaim:

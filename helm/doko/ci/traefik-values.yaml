@@ -1,4 +1,4 @@
-# Lint values: CNPG with sslmode, tesseract disabled, static-file style
+# Lint values: CNPG with sslmode, static-file style
 # deployment with traefik + cert-manager ingress.
 cnpg:
   enabled: true
@@ -9,9 +9,6 @@ ollama:
   apiKeySecret:
     name: doko-ollama
     key: api-key
-
-tesseract:
-  enabled: false
 
 ingress:
   enabled: true

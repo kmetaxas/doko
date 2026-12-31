@@ -7,6 +7,11 @@ generated configuration file, together with a ServiceAccount, Service and
 an optional Ingress. File binaries stay on the filesystem as usual: only
 metadata lives in PostgreSQL.
 
+Build the container image with ``make docker-build`` (see the repository
+``Dockerfile``; override ``IMAGE``/``VERSION`` as needed) and push it to a
+registry reachable from the cluster, then set ``image.repository`` /
+``image.tag`` on the chart.
+
 .. code-block:: console
 
    kubectl create secret generic doko-ollama \
@@ -51,13 +56,14 @@ OCR tooling
 -----------
 
 Doko OCR is exec-based: the ``tesseract`` and ``pdftoppm`` binaries must be
-on PATH inside the container. By default an init container installs them
-from Debian packages (together with their shared libraries and tessdata)
-into a shared volume and configures the doko container's ``PATH``,
-``LD_LIBRARY_PATH`` and ``TESSDATA_PREFIX``. Because the binaries are
-dynamically linked, the doko image must be glibc-based. If the image ships
-tesseract already, the dependency can be disabled with
-``tesseract.enabled=false``.
+on PATH inside the container. They are baked into the image at build time —
+the repository ``Dockerfile`` installs ``tesseract-ocr``, ``poppler-utils``
+and the language packs (``eng``, ``deu``, ``fra``, ``ell``) — and nothing is
+installed at runtime. Because the binaries are dynamically linked, the doko
+image must be glibc-based (the ``Dockerfile`` builds ``FROM debian:12-slim``).
+OCR languages (``ocr.languages`` in ``doko.yaml``) must match the tessdata
+shipped in the image; additional languages require an image rebuild with the
+matching ``tesseract-ocr-<lang>`` package.
 
 AI providers
 ------------

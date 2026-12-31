@@ -4,11 +4,10 @@ description: |
   Doko is an AI-assisted document management system. It monitors locations for
   incoming scans, runs OCR (tesseract), reconstructs and classifies documents
   with AI (Ollama), and files them into a configurable folder structure. This
-  chart deploys the doko server (REST API + Web UI) with optional tesseract
-  tooling, CNPG-based PostgreSQL connectivity, flexible storage mounts, and a
+  chart deploys the doko server (REST API + Web UI) with CNPG-based PostgreSQL connectivity, flexible storage mounts, and a
   standard Ingress.
 type: application
-version: 0.1.0
+version: 0.2.0
 appVersion: "0.1.0"
 home: https://github.com/kmetaxas/doko
 kubeVersion: ">=1.25.0-0"

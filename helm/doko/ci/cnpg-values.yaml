@@ -1,4 +1,4 @@
-# Lint values: CNPG database, default tesseract, PVC-backed storage.
+# Lint values: CNPG database, PVC-backed storage.
 cnpg:
   enabled: true
   secretName: doko-pg-app

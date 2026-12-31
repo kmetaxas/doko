@@ -11,18 +11,27 @@ BINARY   := doko
 BIN_DIR  := bin
 DOCS_DIR := docs
 GO       ?= go
+DOCKER   ?= docker
+IMAGE    ?= doko
+VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 SRC      := ./...
 
 # Doko is CGO-free; enforce it everywhere.
 export CGO_ENABLED ?= 0
 
-.PHONY: all build test test-race vet fmt check docs clean db-up db-down db-status dev help
+.PHONY: all build test test-race vet fmt check docs clean db-up db-down db-status dev docker-build docker-push help
 
 all: build ## Build the binary (default)
 
 build: ## Build the doko binary
 	@mkdir -p $(BIN_DIR)
 	$(GO) build -trimpath -o $(BIN_DIR)/$(BINARY) ./cmd/doko
+
+docker-build: ## Build the container image (tags: latest and VERSION)
+	$(DOCKER) build --build-arg VERSION=$(VERSION) -t $(IMAGE):$(VERSION) -t $(IMAGE):latest .
+
+docker-push: docker-build ## Push the VERSION-tagged image to its registry
+	$(DOCKER) push $(IMAGE):$(VERSION)
 
 test: ## Run unit and integration tests
 	$(GO) test $(SRC)

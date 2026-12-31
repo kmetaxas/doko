@@ -8,8 +8,10 @@ them into a configurable folder structure. The chart deploys the doko server
 
 ## Prerequisites
 
-- A doko container image. The chart defaults to `doko:<appVersion>`; set
-  `image.repository`/`image.tag` to your registry path.
+- A doko container image, built with ``make docker-build`` from the repo
+  (ships tesseract + poppler baked in). The chart defaults to
+  `doko:<appVersion>`; set `image.repository`/`image.tag` to your registry
+  path.
 - PostgreSQL, e.g. a CloudNative-PG cluster. CNPG creates a
   `<cluster-name>-app` secret with ready-to-use connection details; the chart
   consumes it directly (see below).
@@ -87,22 +89,16 @@ Paths in `config` (e.g. `config.storage.root`, `config.sources[].path`,
 ## OCR (tesseract)
 
 doko execs `tesseract` and `pdftoppm` (Poppler) as subprocesses, so they must
-exist on PATH in the doko container. With `tesseract.enabled=true` (default),
-an init container installs them from Debian packages into a shared emptyDir
-mounted at `/opt/doko-tools` and sets `PATH`, `LD_LIBRARY_PATH` and
-`TESSDATA_PREFIX` on the doko container.
-
-- `tesseract.packages` — Debian packages to install (add
-  `tesseract-ocr-<lang>` per OCR language; keep in sync with
-  `config.ocr.languages`).
-- `tesseract.libDirs` — copied-library search path; adjust for arm64.
-- `tesseract.installCommand` — replaces the whole install script if you need
-  something different.
-- If your image already ships tesseract, set `tesseract.enabled=false`.
+exist on PATH inside the doko container. **They are baked into the image at
+build time** — the repo's `Dockerfile` installs `tesseract-ocr`,
+`poppler-utils`, and the language packs (`eng`, `deu`, `fra`, `ell`) — and
+nothing is installed at runtime. Keep `config.ocr.languages` in sync with the
+tessdata actually shipped in the image; extra languages require a rebuild
+with the matching `tesseract-ocr-<lang>` package.
 
 **Requirement:** because the binaries are dynamically linked, the doko image
-must be glibc-based (e.g. built `FROM debian:12-slim`). A `scratch` image
-cannot exec them.
+must be glibc-based (the Dockerfile builds `FROM debian:12-slim`). A
+`scratch` image cannot exec them.
 
 ## Ingress
 
@@ -135,7 +131,6 @@ groups:
 | `cnpg.*` | PostgreSQL via the CNPG `-app` secret |
 | `database.*` | Static DB settings (`url` used only without CNPG) |
 | `ollama.apiKeySecret` | Existing secret holding `OLLAMA_API_KEY` |
-| `tesseract.*` | OCR tooling init container |
 | `persistence.*` | Flexible volume declarations (existing claim or PVC) |
 | `config.*` | Rendered into `doko.yaml` (mirrors the doko config schema) |
 | `ingress.*` | Standard Ingress (traefik + cert-manager ready) |
