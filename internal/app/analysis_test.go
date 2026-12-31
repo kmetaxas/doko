@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"io"
 	"reflect"
 	"strings"
@@ -273,6 +274,111 @@ func TestAnalysisMarksEmptyDocumentNeedsReview(t *testing.T) {
 		if d.Status != domain.DocumentNeedsReview {
 			t.Fatalf("document status = %q, want needs_review (empty revision)", d.Status)
 		}
+	}
+}
+
+// failingEmbedder simulates an unreachable embedding endpoint (e.g. a
+// misconfigured Ollama URL).
+type failingEmbedder struct{}
+
+func (failingEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+	return nil, errors.New("embedding: connection refused")
+}
+
+// newAnalysisFixture builds an AnalysisService over a batch with one single-page
+// document, returning the pieces the tests need to inspect.
+func newAnalysisFixture(t *testing.T) (*AnalysisService, *fakeBatchRepo, *fakeDocRepo, domain.ID) {
+	t.Helper()
+
+	assets := newFakeAssetStore()
+	asset, err := assets.Put(context.Background(), io.NopCloser(strings.NewReader("pdf")))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	src := domain.NewID()
+	batchID := domain.NewID()
+	batches := newFakeBatchRepo()
+	batches.batches[batchID] = domain.ScanBatch{ID: batchID, SourceID: src, Status: domain.BatchReadyForAnalysis, CreatedAt: time.Now()}
+	batches.batchAssets[batchID] = []domain.ID{asset.ID}
+
+	docDate := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
+	documents := newFakeDocRepo()
+	svc := &AnalysisService{
+		Batches: batches,
+		Extraction: &ExtractionService{
+			Assets:    assets,
+			PDF:       &fakePDF{count: 2},
+			Renderer:  &fakeRenderer{images: map[int][]byte{1: []byte("img1"), 2: []byte("img2")}},
+			OCR:       &fakeOCR{text: map[string]ports.OCRResult{"img1": {Text: "Invoice front", Confidence: 0.9}, "img2": {Text: "Invoice back", Confidence: 0.9}}},
+			Pages:     &fakePageRepo{},
+			Languages: []string{"eng"},
+		},
+		Reconstruct: &ReconstructionService{Reconstructor: &fakeReconstructor{result: ports.ReconstructResult{
+			Sheets:    []ports.Sheet{{Front: 1, Back: 2}},
+			Documents: [][]int{{0}},
+		}}},
+		Classification: &ClassificationService{
+			Classifier: &fakeClassifier{result: ports.ClassifyResult{
+				Metadata:   domain.Metadata{DocumentType: "invoice", Issuer: "Acme", EntityID: "acme", DocumentDate: &docDate},
+				Confidence: 0.95,
+			}},
+			MinConfidence: 0.7,
+		},
+		Entities:        &fakeEntityRepo{},
+		Documents:       documents,
+		Classifications: &fakeClassificationRepo{},
+	}
+	return svc, batches, documents, batchID
+}
+
+func TestAnalysisRollsBackDocumentsOnIndexingFailure(t *testing.T) {
+	svc, batches, documents, batchID := newAnalysisFixture(t)
+	svc.Indexing = &IndexingService{Search: &fakeSearchRepo{}, Embedder: failingEmbedder{}, EmbedModel: "m"}
+
+	if _, err := svc.AnalyzeBatch(context.Background(), batchID); err == nil {
+		t.Fatal("expected error when embedding fails")
+	}
+
+	// The document created before the failure must be rolled back, so a retry
+	// does not add a duplicate.
+	if len(documents.docs) != 0 {
+		t.Fatalf("documents = %d, want 0 (failed run rolled back)", len(documents.docs))
+	}
+	batch, err := batches.Get(context.Background(), batchID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if batch.Status != domain.BatchReadyForAnalysis {
+		t.Fatalf("batch status = %q, want ready_for_analysis", batch.Status)
+	}
+}
+
+func TestAnalysisRetryPurgesLeftoverDocuments(t *testing.T) {
+	svc, batches, documents, batchID := newAnalysisFixture(t)
+
+	// Simulate documents left over by failed runs before the rollback existed.
+	for i := 0; i < 2; i++ {
+		documents.Create(context.Background(), domain.Document{ID: domain.NewID(), BatchID: batchID, Status: domain.DocumentReady, CreatedAt: time.Now(), UpdatedAt: time.Now()})
+	}
+
+	if _, err := svc.AnalyzeBatch(context.Background(), batchID); err != nil {
+		t.Fatalf("AnalyzeBatch: %v", err)
+	}
+
+	docs, err := documents.ListByBatch(context.Background(), batchID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(docs) != 1 {
+		t.Fatalf("documents = %d, want 1 (leftovers purged, no duplicates)", len(docs))
+	}
+	batch, err := batches.Get(context.Background(), batchID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if batch.Status != domain.BatchAwaitingReview {
+		t.Fatalf("batch status = %q, want awaiting_review", batch.Status)
 	}
 }
 

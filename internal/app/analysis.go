@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -45,15 +46,25 @@ func (s *AnalysisService) AnalyzeBatch(ctx context.Context, batchID domain.ID) (
 		return AnalysisResult{}, fmt.Errorf("analyze: batch is %q, want %q", batch.Status, domain.BatchReadyForAnalysis)
 	}
 
+	// A ready_for_analysis batch can only carry documents left behind by a
+	// previously failed analysis run: analysis is their only producer, and it
+	// never completes while the batch stays in this state. Delete them so a
+	// retry rebuilds from scratch instead of stacking duplicates.
+	if err := s.discardBatchDocuments(ctx, batchID); err != nil {
+		return AnalysisResult{}, fmt.Errorf("analyze: clear documents from previous run: %w", err)
+	}
+
 	batch.Status = domain.BatchAnalyzing
 	if err := s.Batches.Update(ctx, batch); err != nil {
 		return AnalysisResult{}, fmt.Errorf("analyze: mark analyzing: %w", err)
 	}
 
 	// On any failure below, put the batch back to ready_for_analysis so the user
-	// can retry rather than being stuck.
+	// can retry rather than being stuck, and delete the documents this run
+	// created so a retry does not duplicate them.
 	defer func() {
 		if err != nil {
+			_ = s.discardBatchDocuments(ctx, batchID)
 			batch.Status = domain.BatchReadyForAnalysis
 			batch.Notes = append(batch.Notes, "analysis failed: "+err.Error())
 			_ = s.Batches.Update(ctx, batch)
@@ -161,6 +172,22 @@ func (s *AnalysisService) analyzeDocument(ctx context.Context, batchID domain.ID
 	if s.Indexing != nil {
 		if err := s.Indexing.IndexDocument(ctx, docID, refs, pages, outcome.Classification.Metadata); err != nil {
 			return fmt.Errorf("index document: %w", err)
+		}
+	}
+	return nil
+}
+
+// discardBatchDocuments deletes any documents still attached to the batch,
+// cascading to their revisions, classifications, and search chunks. The source
+// pages and assets are untouched, so a retry rebuilds everything from them.
+func (s *AnalysisService) discardBatchDocuments(ctx context.Context, batchID domain.ID) error {
+	docs, err := s.Documents.ListByBatch(ctx, batchID)
+	if err != nil {
+		return err
+	}
+	for _, doc := range docs {
+		if err := s.Documents.Delete(ctx, doc.ID); err != nil && !errors.Is(err, ports.ErrNotFound) {
+			return err
 		}
 	}
 	return nil
