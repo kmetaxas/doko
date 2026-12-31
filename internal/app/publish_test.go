@@ -49,7 +49,7 @@ func TestPublishBatchFilesReadyAndSkipsReview(t *testing.T) {
 	}}
 
 	assembler := &DocumentAssembler{Assets: assets, Pages: pages, PDF: &recordingPDF{}}
-	filing := &FilingService{Assets: assets, Filer: &fakeFiler{}}
+	filing := &FilingService{Assets: assets, Filer: newFakeFiler()}
 	rule := domain.RoutingRule{
 		DestinationRoot: "/filed",
 		PathTemplate:    "{scope}/{entity}/{category}/{year}/{document_date}_{issuer}_{document_type}.pdf",
@@ -123,7 +123,7 @@ func TestPublishBatchMarksBatchFiledWhenComplete(t *testing.T) {
 		Documents: docs,
 		Entities:  entities,
 		Assembler: &DocumentAssembler{Assets: assets, Pages: pages, PDF: &recordingPDF{}},
-		Filing:    &FilingService{Assets: assets, Filer: &fakeFiler{}},
+		Filing:    &FilingService{Assets: assets, Filer: newFakeFiler()},
 		Rule:      domain.RoutingRule{DestinationRoot: "/filed", PathTemplate: "{scope}/{entity}/{year}.pdf"},
 	}
 
@@ -171,7 +171,7 @@ func TestPublishBatchSkipsUnknownEntity(t *testing.T) {
 		Documents: docs,
 		Entities:  &fakeEntityRepo{}, // empty registry
 		Assembler: &DocumentAssembler{Assets: assets, Pages: pages, PDF: &recordingPDF{}},
-		Filing:    &FilingService{Assets: assets, Filer: &fakeFiler{}},
+		Filing:    &FilingService{Assets: assets, Filer: newFakeFiler()},
 		Rule:      domain.RoutingRule{DestinationRoot: "/filed", PathTemplate: "{scope}/{entity}/{year}.pdf"},
 	}
 
@@ -218,7 +218,7 @@ func TestPublishBatchSkipsEmptyRevision(t *testing.T) {
 		Documents: docs,
 		Entities:  entities,
 		Assembler: &DocumentAssembler{Assets: assets, Pages: pages, PDF: &recordingPDF{}},
-		Filing:    &FilingService{Assets: assets, Filer: &fakeFiler{}},
+		Filing:    &FilingService{Assets: assets, Filer: newFakeFiler()},
 		Rule:      domain.RoutingRule{DestinationRoot: "/filed", PathTemplate: "{scope}/{entity}/{year}.pdf"},
 	}
 

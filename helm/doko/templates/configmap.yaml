@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "doko.fullname" . }}-config
+  labels:
+    {{- include "doko.labels" . | nindent 4 }}
+data:
+  doko.yaml: |
+    database:
+      {{- if .Values.cnpg.enabled }}
+      # Placeholder; replaced at startup with the CNPG secret URI by the
+      # render-config init container.
+      url: "__DATABASE_URL__"
+      {{- else }}
+      url: {{ .Values.database.url | quote }}
+      {{- end }}
+      migrations: {{ .Values.database.migrations }}
+      max_conns: {{ .Values.database.max_conns }}
+    {{- toYaml .Values.config | nindent 4 }}

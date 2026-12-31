@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/kmetaxas/doko/internal/app"
 	"github.com/kmetaxas/doko/internal/domain"
 	"github.com/kmetaxas/doko/internal/ports"
 )
@@ -601,5 +602,108 @@ func newCategoryCmd() *cobra.Command {
 
 	cmd.PersistentFlags().StringVarP(&configPath, "config", "c", "doko.yaml", "path to configuration file")
 	cmd.AddCommand(add, list)
+	return cmd
+}
+
+// verbBase maps a view outcome to the verb printed for the action line.
+var verbBase = map[string]string{
+	"created":        "create",
+	"repaired":       "repair",
+	"adopted":        "adopt",
+	"pruned":         "prune",
+	"prunable":       "prunable",
+	"conflict":       "conflict",
+	"missing-source": "missing-source",
+	"failed":         "failed",
+}
+
+// isStatement reports whether an outcome line reports a state rather than a
+// planned change, so the dry-run marker is not applied to it.
+func isStatement(action string) bool {
+	switch action {
+	case "prunable", "conflict", "missing-source", "failed":
+		return true
+	}
+	return false
+}
+
+// newViewsCmd builds the `doko views` command tree for the alternate
+// filesystem views of filed documents.
+func newViewsCmd() *cobra.Command {
+	var configPath string
+
+	cmd := &cobra.Command{
+		Use:   "views",
+		Short: "Manage alternate filesystem views of filed documents",
+	}
+
+	rebuild := &cobra.Command{
+		Use:   "rebuild",
+		Short: "Recreate, repair, or prune the category-first view",
+		Long: `Rebuild the category-first view from the filed documents and the
+current configuration.
+
+The canonical filed documents are never touched. For every filed document the
+view entry is created when missing, repaired when broken or stale, and left
+alone when it already matches. Objects doko does not own are reported as
+conflicts, never overwritten.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, _, err := loadContainer(cmd, configPath)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			prune, _ := cmd.Flags().GetBool("prune")
+
+			report, err := c.Views.Rebuild(cmd.Context(), c.Rule, app.RebuildOptions{DryRun: dryRun, Prune: prune})
+			if err != nil {
+				return err
+			}
+
+			out := cmd.OutOrStdout()
+			// verb converts an outcome into the action line, with the
+			// dry-run marker applied to changes only.
+			verb := func(action string) string {
+				if dryRun && !isStatement(action) {
+					return "would " + verbBase[action]
+				}
+				return verbBase[action]
+			}
+			for _, item := range report.Items {
+				switch item.Outcome {
+				case app.ViewOutcomeUnchanged:
+					continue
+				case app.ViewOutcomeConflict, app.ViewOutcomeMissing, app.ViewOutcomeFailed:
+					fmt.Fprintf(out, "%-11s %s: %s\n", item.Outcome, item.Path, item.Detail)
+				default:
+					fmt.Fprintf(out, "%-11s %s\n", verb(string(item.Outcome)), item.Path)
+				}
+			}
+
+			fmt.Fprintf(out, "\n%d filed document(s): %d created, %d repaired, %d adopted, %d unchanged",
+				report.Created+report.Repaired+report.Unchanged+report.Adopted+report.Conflicts+report.MissingSource+report.Failed,
+				report.Created, report.Repaired, report.Adopted, report.Unchanged)
+			if report.AssumedLatestRevision > 0 {
+				fmt.Fprintf(out, " (%d assumed the latest revision, filed before revisions were recorded)",
+					report.AssumedLatestRevision)
+			}
+			fmt.Fprintln(out)
+			fmt.Fprintf(out, "%d prunable, %d pruned\n", report.Prunable, report.Pruned)
+			if report.Conflicts > 0 || report.MissingSource > 0 || report.Failed > 0 {
+				return fmt.Errorf("rebuild finished with %d conflict(s), %d missing source(s), %d failure(s); nothing owned by doko was overwritten",
+					report.Conflicts, report.MissingSource, report.Failed)
+			}
+			return nil
+		},
+	}
+
+	rebuild.Flags().Bool("dry-run", false, "report the planned actions without changing anything")
+	rebuild.Flags().Bool("prune", false, "also remove obsolete view entries doko owns")
+
+	cmd.PersistentFlags().StringVarP(&configPath, "config", "c", "doko.yaml", "path to configuration file")
+	cmd.AddCommand(rebuild)
 	return cmd
 }

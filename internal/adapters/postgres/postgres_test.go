@@ -49,7 +49,8 @@ truncate table
     scan_batches,
     ingestions,
     assets,
-    sources
+    sources,
+    categories
 restart identity cascade`
 
 	if _, err := store.pool.Exec(t.Context(), truncate); err != nil {

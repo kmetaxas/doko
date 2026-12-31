@@ -1,0 +1,250 @@
+{{- include "doko.validate" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "doko.fullname" . }}
+  labels:
+    {{- include "doko.labels" . | nindent 4 }}
+  {{- with .Values.deploymentAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  # RWO volumes (e.g. SMB-backed PVCs) cannot be attached to two pods at
+  # once, so replace instead of rolling.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "doko.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "doko.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "doko.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        # Render doko.yaml: injects the database URI from the CNPG secret
+        # (or uses the static database.url) and copies the result to the
+        # runtime config volume.
+        - name: render-config
+          image: {{ .Values.renderConfig.image }}
+          {{- with .Values.renderConfig.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.renderConfig.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              tpl=/etc/doko-template/doko.yaml
+              out=/etc/doko/doko.yaml
+              if [ -n "${DATABASE_URL:-}" ]; then
+                url="$DATABASE_URL"
+                if [ -n "${DOKO_DATABASE_SSLMODE:-}" ]; then
+                  case "$url" in
+                    *\?*) url="${url}&sslmode=${DOKO_DATABASE_SSLMODE}" ;;
+                    *)    url="${url}?sslmode=${DOKO_DATABASE_SSLMODE}" ;;
+                  esac
+                fi
+                # Pure-shell substitution (no sed/awk metacharacter pitfalls).
+                while IFS= read -r line || [ -n "$line" ]; do
+                  case "$line" in
+                    *__DATABASE_URL__*)
+                      printf '%s%s%s\n' "${line%%__DATABASE_URL__*}" "$url" "${line#*__DATABASE_URL__}" ;;
+                    *) printf '%s\n' "$line" ;;
+                  esac
+                done < "$tpl" > "$out"
+              else
+                cp "$tpl" "$out"
+              fi
+          env:
+            {{- if .Values.cnpg.enabled }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.cnpg.secretName }}
+                  key: {{ .Values.cnpg.uriKey }}
+            {{- if .Values.cnpg.sslmode }}
+            - name: DOKO_DATABASE_SSLMODE
+              value: {{ .Values.cnpg.sslmode | quote }}
+            {{- end }}
+            {{- end }}
+          volumeMounts:
+            - name: config-template
+              mountPath: /etc/doko-template
+              readOnly: true
+            - name: doko-config
+              mountPath: /etc/doko
+        {{- if .Values.tesseract.enabled }}
+        # Install tesseract + poppler with their shared libraries and tessdata
+        # into a shared emptyDir. doko execs them as subprocesses, so the
+        # doko image must provide a glibc loader.
+        - name: install-tesseract
+          image: {{ .Values.tesseract.image }}
+          imagePullPolicy: {{ .Values.tesseract.pullPolicy | default "IfNotPresent" }}
+          {{- with .Values.tesseract.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.tesseract.initSecurityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              {{- if .Values.tesseract.installCommand }}
+              {{- .Values.tesseract.installCommand | nindent 14 }}
+              {{- else }}
+              set -eu
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends {{ join " " .Values.tesseract.packages }}
+              mkdir -p /tools
+              for bin in {{ join " " .Values.tesseract.binaries }}; do
+                cp --parents -L "$bin" /tools
+                ldd "$bin" | grep -oE '/[^[:space:]]+' | sort -u | while read -r lib; do
+                  cp --parents -L "$lib" /tools
+                done
+              done
+              # Language data (tessdata).
+              cp --parents -RL /usr/share/tesseract-ocr /tools
+              {{- end }}
+          volumeMounts:
+            - name: ocr-tools
+              mountPath: /tools
+        {{- end }}
+      containers:
+        - name: doko
+          image: {{ include "doko.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          args:
+            - serve
+            - --config
+            - /etc/doko/doko.yaml
+          env:
+            {{- if .Values.ollama.apiKeySecret.name }}
+            - name: OLLAMA_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.ollama.apiKeySecret.name }}
+                  key: {{ .Values.ollama.apiKeySecret.key | default "OLLAMA_API_KEY" }}
+            {{- end }}
+            {{- if .Values.tesseract.enabled }}
+            - name: PATH
+              value: {{ printf "%s/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" .Values.tesseract.toolsDir | quote }}
+            - name: LD_LIBRARY_PATH
+              value: {{ join ":" .Values.tesseract.libDirs | quote }}
+            - name: TESSDATA_PREFIX
+              value: {{ .Values.tesseract.tessdataPrefix | quote }}
+            {{- end }}
+            {{- range $key, $value := .Values.tesseract.extraEnv }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ include "doko.listenPort" . | int }}
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          # Migrations and startup cleanup can take a while on first boot.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 60
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: doko-config
+              mountPath: /etc/doko
+              readOnly: true
+            {{- if .Values.tesseract.enabled }}
+            - name: ocr-tools
+              mountPath: {{ .Values.tesseract.toolsDir }}
+              readOnly: true
+            {{- end }}
+            {{- range $name, $p := .Values.persistence }}
+            - name: {{ $name }}
+              mountPath: {{ $p.mountPath }}
+              {{- with $p.subPath }}
+              subPath: {{ . }}
+              {{- end }}
+              readOnly: {{ $p.readOnly | default false }}
+            {{- end }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: config-template
+          configMap:
+            name: {{ include "doko.fullname" . }}-config
+        - name: doko-config
+          emptyDir: {}
+        {{- if .Values.tesseract.enabled }}
+        - name: ocr-tools
+          emptyDir: {}
+        {{- end }}
+        {{- range $name, $p := .Values.persistence }}
+        - name: {{ $name }}
+          persistentVolumeClaim:
+            claimName: {{ $p.existingClaim | default (printf "%s-%s" (include "doko.fullname" $) $name) }}
+        {{- end }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

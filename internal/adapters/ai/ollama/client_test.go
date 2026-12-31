@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestNormalizeBaseURL(t *testing.T) {
@@ -76,6 +77,45 @@ func TestAPIKeyFromEnv(t *testing.T) {
 	client := New("http://example.test", "model")
 	if client.apiKey != "env-key" {
 		t.Fatalf("apiKey = %q, want env-key", client.apiKey)
+	}
+}
+
+func TestTimeoutFromEnv(t *testing.T) {
+	tests := []struct {
+		name string
+		env  string
+		want time.Duration
+	}{
+		{name: "default when unset", env: "", want: defaultTimeout},
+		{name: "valid duration", env: "90s", want: 90 * time.Second},
+		{name: "invalid falls back", env: "not-a-duration", want: defaultTimeout},
+		{name: "zero falls back", env: "0s", want: defaultTimeout},
+		{name: "negative falls back", env: "-5s", want: defaultTimeout},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(EnvTimeout, tt.env)
+			if got := timeoutFromEnv(); got != tt.want {
+				t.Errorf("timeoutFromEnv() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSetTimeout(t *testing.T) {
+	t.Setenv(EnvTimeout, "30s")
+	client := New("http://example.test", "model")
+
+	// A positive value overrides the environment.
+	client.SetTimeout(2 * time.Minute)
+	if got := client.http.Timeout; got != 2*time.Minute {
+		t.Fatalf("Timeout after SetTimeout(2m) = %v, want 2m", got)
+	}
+
+	// A non-positive value restores the environment-resolved timeout.
+	client.SetTimeout(0)
+	if got := client.http.Timeout; got != 30*time.Second {
+		t.Fatalf("Timeout after SetTimeout(0) = %v, want env 30s", got)
 	}
 }
 

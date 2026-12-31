@@ -1,0 +1,36 @@
+Doko {{ .Chart.AppVersion }} deployed as release {{ .Release.Name }}.
+
+{{- if .Values.cnpg.enabled }}
+Database:
+  The connection URL is taken from the CloudNative-PG secret
+  "{{ .Values.cnpg.secretName }}" (key "{{ .Values.cnpg.uriKey }}").
+  Verify it with:
+      kubectl -n {{ .Release.Namespace }} get secret {{ .Values.cnpg.secretName }} -o jsonpath='{.data.uri}' | base64 -d; echo
+{{- else }}
+Database:
+  A static database.url is used (CNPG integration disabled).
+{{- end }}
+{{- if not .Values.ollama.apiKeySecret.name }}
+Ollama API key:
+  WARNING: no ollama.apiKeySecret configured. Ollama Cloud classification
+  requires OLLAMA_API_KEY; create a secret and upgrade the release:
+      kubectl -n {{ .Release.Namespace }} create secret generic doko-ollama \
+        --from-literal=OLLAMA_API_KEY='<your-key>'
+      helm upgrade {{ .Release.Name }} ... --set ollama.apiKeySecret.name=doko-ollama
+{{- end }}
+
+Get the application URL:
+{{- range .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}
+{{- else }}
+  No ingress hosts configured. Port-forward the service:
+      kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "doko.fullname" . }} 8080:{{ .Values.service.port }}
+  Then open http://localhost:8080
+{{- end }}
+{{- if .Values.ingress.enabled }}
+  (Ingress may take a moment to become ready; TLS issuance depends on your
+  cert-manager configuration.)
+{{- end }}
+
+Inspect the rendered configuration:
+  kubectl -n {{ .Release.Namespace }} get cm {{ include "doko.fullname" . }}-config -o jsonpath='{.data.doko\.yaml}'

@@ -16,6 +16,7 @@ The CLI aims for operational completeness:
 - Review classifications and page groupings.
 - Retry jobs and reprocess documents.
 - Preview filing and configuration changes.
+- Rebuild, repair, and prune alternate filesystem views.
 - Export documents and inspect audit history.
 - Diagnose database, storage, and provider health.
 

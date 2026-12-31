@@ -33,6 +33,10 @@ type PublishResult struct {
 	// SkippedNoPages counts documents skipped because their revision has no
 	// pages (a reconstruction artifact), so no PDF can be assembled.
 	SkippedNoPages int
+	// ViewIssues counts documents whose canonical publication succeeded but
+	// whose category view entry did not (conflict, missing source, or
+	// failure). They are filed and repaired with `doko views rebuild`.
+	ViewIssues int
 }
 
 // ApproveAndPublish approves the batch (if not already) and files its ready
@@ -116,6 +120,7 @@ func (s *PublishService) PublishBatch(ctx context.Context, batchID domain.ID) (P
 			filingResult, err := s.Filing.File(ctx, FileRequest{
 				AssetID:      asset.ID,
 				DocumentID:   doc.ID,
+				RevisionID:   rev.ID,
 				CategoryPath: categoryPath,
 				Rule:         s.Rule,
 				Metadata:     rev.Metadata,
@@ -127,10 +132,14 @@ func (s *PublishService) PublishBatch(ctx context.Context, batchID domain.ID) (P
 
 			doc.Status = domain.DocumentFiled
 			doc.FiledPath = filingResult.Relative
+			doc.FiledRevisionID = rev.ID
 			if err := s.Documents.Update(ctx, doc); err != nil {
 				return result, fmt.Errorf("publish: mark filed %s: %w", doc.ID, err)
 			}
 			result.Filed++
+			if filingResult.CategoryError != "" {
+				result.ViewIssues++
+			}
 		case domain.DocumentNeedsReview:
 			result.Skipped++
 			pending++

@@ -72,6 +72,9 @@ Top-level sections
     endpoint (may differ from the chat endpoint).
     ``min_confidence`` — below this, a classification is always routed to review
     (default ``0.7``).
+    ``timeout`` — bounds a single AI request, e.g. ``20m``. Default ``10m``;
+    large multi-page batches reconstructed against a hosted provider can need
+    more. When unset, falls back to the ``OLLAMA_TIMEOUT`` environment variable.
 
 ``ocr``
     ``languages`` — list of Tesseract language codes, e.g. ``["eng"]`` or
@@ -162,6 +165,7 @@ Example
       embedding_model: "nomic-embed-text"
       embedding_base_url: "http://localhost:11434"
       min_confidence: 0.7
+      timeout: "20m"
 
     ocr:
       languages: ["eng"]

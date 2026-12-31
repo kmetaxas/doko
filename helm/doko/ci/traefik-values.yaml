@@ -1,0 +1,47 @@
+# Lint values: CNPG with sslmode, tesseract disabled, static-file style
+# deployment with traefik + cert-manager ingress.
+cnpg:
+  enabled: true
+  secretName: doko-pg-app
+  sslmode: require
+
+ollama:
+  apiKeySecret:
+    name: doko-ollama
+    key: api-key
+
+tesseract:
+  enabled: false
+
+ingress:
+  enabled: true
+  className: traefik
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+  hosts:
+    - host: doko.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: doko-example-com-tls
+      hosts:
+        - doko.example.com
+
+persistence:
+  scans:
+    existingClaim: doko-scans-smb
+    mountPath: /mnt/scans
+
+config:
+  sources:
+    - name: scanner
+      kind: local
+      path: /mnt/scans
+      poll_interval: 5s
+      include: ["*.pdf", "*.PDF"]
+      exclude: []
+      recursive: false
+      copy_mode: copy
+      routing_profile: default
+      scan_batch_mode: true

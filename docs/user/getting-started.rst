@@ -72,6 +72,7 @@ Doko reads a single YAML file (``doko.yaml`` by default). A minimal example::
       embedding_model: "nomic-embed-text"
       embedding_base_url: "http://localhost:11434"
       min_confidence: 0.7
+      timeout: "20m"                        # how long a single AI request may take
 
     ocr:
       languages: ["eng"]
@@ -120,6 +121,8 @@ Environment variables
 
 - ``OLLAMA_API_KEY`` — required when using Ollama Cloud; export it before
   classifying documents. Local Ollama needs no key.
+- ``OLLAMA_TIMEOUT`` — fallback for the AI request timeout when ``ai.timeout``
+  is not set in the config file. Prefer ``ai.timeout`` in YAML.
 
 Troubleshooting
 ---------------
@@ -129,3 +132,7 @@ Troubleshooting
 - ``serve`` exits immediately with no output — an error was hidden; run it again
   (recent builds print the error). The cause is usually the database.
 - ``tesseract``/``pdftoppm`` not found — install them or use ``nix develop``.
+- ``analysis failed: ... context deadline exceeded (Client.Timeout exceeded``
+  — the AI request took longer than the allowed timeout, usually when
+  reconstructing a large multi-page batch against a hosted provider. Raise
+  ``ai.timeout`` in the config file (e.g. ``timeout: "20m"``) and retry.

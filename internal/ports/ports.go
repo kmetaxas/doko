@@ -117,9 +117,32 @@ type DocumentRepository interface {
 	// document does not exist.
 	Delete(ctx context.Context, id domain.ID) error
 	ListByBatch(ctx context.Context, batchID domain.ID) ([]domain.Document, error)
+	// ListFiled returns every filed document in creation order.
+	ListFiled(ctx context.Context) ([]domain.Document, error)
 	SaveRevision(ctx context.Context, rev domain.DocumentRevision) (domain.DocumentRevision, error)
 	// LatestRevision returns the most recent revision of a document.
 	LatestRevision(ctx context.Context, docID domain.ID) (domain.DocumentRevision, error)
+	// GetRevision returns one revision by its ID with its page references
+	// in order, or ports.ErrNotFound.
+	GetRevision(ctx context.Context, id domain.ID) (domain.DocumentRevision, error)
+}
+
+// ViewEntryRepository records the filesystem objects doko created in alternate
+// views (see domain.ViewEntry). Entries are the ownership record that makes
+// views safely rebuildable and prunable: only objects with a matching record
+// may be replaced or removed.
+type ViewEntryRepository interface {
+	// Save upserts an entry by ID. The (view, root, relPath) key must be
+	// unique; saving a conflicting entry for the same path is an error.
+	Save(ctx context.Context, entry domain.ViewEntry) (domain.ViewEntry, error)
+	// GetByPath returns the entry recorded for (view, root, relPath), or
+	// ports.ErrNotFound.
+	GetByPath(ctx context.Context, view, root, relPath string) (domain.ViewEntry, error)
+	// ListByView returns every entry of a view, across roots, oldest first.
+	ListByView(ctx context.Context, view string) ([]domain.ViewEntry, error)
+	// Delete removes an entry record. The filesystem object must already be
+	// gone; deleting the record is the final step of a prune.
+	Delete(ctx context.Context, id domain.ID) error
 }
 
 // Candidate is a file discovered at a source, before acquisition.

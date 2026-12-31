@@ -129,6 +129,43 @@ func TestRenderMissingEntity(t *testing.T) {
 	}
 }
 
+func TestRenderCategoryPathExpandsNestedCategory(t *testing.T) {
+	rule := RoutingRule{
+		CategoryPathTemplate: "{category}/{document_year}/document_{issuer}_{document_type}_{short_id}.pdf",
+	}
+
+	docDate := date(t, "2025-06-15")
+	m := Metadata{DocumentType: "insurance", Issuer: "CSSF", DocumentDate: &docDate}
+
+	got, ok, err := rule.RenderCategoryPath(m, Entity{Name: "Acme", Kind: EntityPerson}, ID("fbd33bdb-c084-4924-b64e-312d50fc5ce9"), "cars/c200d/insurances")
+	if err != nil {
+		t.Fatalf("RenderCategoryPath: %v", err)
+	}
+	if !ok {
+		t.Fatal("expected ok=true for configured category template")
+	}
+	want := "cars/c200d/insurances/2025/document_cssf_insurance_fbd33bdb.pdf"
+	if got.Relative != want {
+		t.Fatalf("Relative = %q, want %q", got.Relative, want)
+	}
+}
+
+func TestRenderCategoryPathUnconfigured(t *testing.T) {
+	rule := RoutingRule{PathTemplate: "{scope}/{entity}/{year}.pdf"}
+	docDate := date(t, "2026-11-03")
+
+	got, ok, err := rule.RenderCategoryPath(Metadata{DocumentDate: &docDate}, Entity{Name: "Acme", Kind: EntityPerson}, ID("x"), "")
+	if err != nil {
+		t.Fatalf("RenderCategoryPath: %v", err)
+	}
+	if ok {
+		t.Fatal("expected ok=false when no category template is configured")
+	}
+	if got.Relative != "" {
+		t.Fatalf("Relative = %q, want empty", got.Relative)
+	}
+}
+
 func TestSanitizeSegmentConstrainsTraversal(t *testing.T) {
 	tests := []struct {
 		in   string
@@ -154,5 +191,50 @@ func TestParseIDRejectsMalformed(t *testing.T) {
 	valid := NewID()
 	if _, err := ParseID(string(valid)); err != nil {
 		t.Fatalf("expected valid ID, got %v", err)
+	}
+}
+
+func TestResolvedCategoryViewMode(t *testing.T) {
+	cases := []struct {
+		name    string
+		rule    RoutingRule
+		want    ViewMode
+		enabled bool
+	}{
+		{
+			name: "explicit copy",
+			rule: RoutingRule{CategoryViewMode: "copy", CategoryDestinationRoot: "/v", CategoryPathTemplate: "{category}/doc.pdf"},
+			want: ViewModeCopy, enabled: true,
+		},
+		{
+			name: "explicit disabled even with template",
+			rule: RoutingRule{CategoryViewMode: "disabled", CategoryDestinationRoot: "/v", CategoryPathTemplate: "{category}/doc.pdf"},
+			want: ViewModeDisabled, enabled: false,
+		},
+		{
+			name: "empty mode with template keeps symlink",
+			rule: RoutingRule{CategoryDestinationRoot: "/v", CategoryPathTemplate: "{category}/doc.pdf"},
+			want: ViewModeSymlink, enabled: true,
+		},
+		{
+			name: "empty mode without template is disabled",
+			rule: RoutingRule{CategoryDestinationRoot: "/v"},
+			want: ViewModeDisabled, enabled: false,
+		},
+		{
+			name: "symlink mode without root is not enabled",
+			rule: RoutingRule{CategoryViewMode: "symlink", CategoryPathTemplate: "{category}/doc.pdf"},
+			want: ViewModeSymlink, enabled: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.rule.ResolvedCategoryViewMode(); got != tc.want {
+				t.Errorf("mode = %q, want %q", got, tc.want)
+			}
+			if got := tc.rule.CategoryViewEnabled(); got != tc.enabled {
+				t.Errorf("enabled = %v, want %v", got, tc.enabled)
+			}
+		})
 	}
 }

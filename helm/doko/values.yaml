@@ -1,0 +1,273 @@
+# Default values for the doko chart.
+#
+# The doko server is a single container running `doko serve --config
+# /etc/doko/doko.yaml`. The YAML config file is generated from the `config`
+# value below; the database URL is injected at startup from a secret (CNPG)
+# or taken from `database.url`.
+
+replicaCount: 1
+# Keep at 1: doko assumes exclusive ownership of its storage roots and
+# monitored source directories. The Deployment uses a Recreate strategy so
+# RWO volumes (e.g. an SMB-backed PVC) are released before the new pod starts.
+
+image:
+  repository: doko
+  # Overrides the chart appVersion when set.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  # doko talks to PostgreSQL and Ollama over the network; it does not need the
+  # Kubernetes API, so the token is not mounted by default.
+  automountServiceAccountToken: false
+  annotations: {}
+  # Defaults to the fullname when empty.
+  name: ""
+
+podAnnotations: {}
+podLabels: {}
+
+# The doko image must be glibc-based (e.g. built FROM debian:12-slim) when
+# tesseract.enabled is true, because the installed binaries are dynamically
+# linked and exec'd as subprocesses of the doko process.
+podSecurityContext: {}
+  # fsGroup: 1000
+
+securityContext: {}
+  # capabilities:
+  #   drop:
+  #     - ALL
+  # readOnlyRootFilesystem: true
+  # allowPrivilegeEscalation: false
+
+service:
+  type: ClusterIP
+  port: 80
+  # Container port is derived from config.server.listen. Use a named port
+  # here unless you need to override it with an explicit port number.
+  targetPort: http
+  # Optional nodePort when type is NodePort or LoadBalancer.
+  nodePort: ""
+  annotations: {}
+
+ingress:
+  enabled: false
+  # Example for traefik + cert-manager:
+  # className: traefik
+  # annotations:
+  #   cert-manager.io/cluster-issuer: letsencrypt-prod
+  #   traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  #   traefik.ingress.kubernetes.io/router.tls: "true"
+  className: ""
+  annotations: {}
+  hosts: []
+  #   - host: doko.example.com
+  #     paths:
+  #       - path: /
+  #         pathType: Prefix
+  # tls:
+  #   - secretName: doko-example-com-tls
+  #     hosts:
+  #       - doko.example.com
+
+resources: {}
+  # limits:
+  #   cpu: 500m
+  #   memory: 512Mi
+  # requests:
+  #   cpu: 200m
+  #   memory: 256Mi
+
+# ---------------------------------------------------------------------
+# PostgreSQL via CloudNative-PG (CNPG).
+#
+# CNPG creates a "<cluster-name>-app" secret next to the cluster containing
+# everything needed to connect. The `uri` key
+# (postgresql://user:pass@host:5432/dbname) is used verbatim as the doko
+# database URL; an optional sslmode query parameter is appended.
+cnpg:
+  enabled: true
+  # Required when cnpg.enabled is true: name of the CNPG "-app" secret
+  # (e.g. "doko-pg-app" for a Cluster named "doko-pg").
+  secretName: ""
+  # Key holding the full connection URI. Standard CNPG secret key is "uri".
+  uriKey: "uri"
+  # Optional sslmode appended to the URI (e.g. "require", "verify-full").
+  # Empty adds nothing; pgx defaults to sslmode=prefer which works with
+  # CNPG's TLS listener.
+  sslmode: ""
+
+# ---------------------------------------------------------------------
+# Database settings. `url` is only used when cnpg.enabled is false; the other
+# keys apply in both modes.
+database:
+  url: "postgres://doko:doko@localhost:5432/doko?sslmode=disable"
+  # Run schema migrations at startup.
+  migrations: true
+  max_conns: 8
+
+# ---------------------------------------------------------------------
+# Ollama Cloud API key. doko reads it from the OLLAMA_API_KEY environment
+# variable. Provide an existing secret; the key is never written into the
+# config file. The AI endpoints/models themselves are configured under
+# config.ai below.
+ollama:
+  apiKeySecret:
+    name: ""
+    key: "OLLAMA_API_KEY"
+
+# ---------------------------------------------------------------------
+# Tesseract + Poppler tooling.
+#
+# doko OCR is exec-based: it runs `tesseract` and `pdftoppm` as subprocesses,
+# so the binaries must exist on PATH inside the doko container. By default an
+# init container installs them from Debian packages and copies them (with
+# their shared libraries and tessdata) into a shared emptyDir that is
+# mounted into /opt/doko-tools, with PATH/LD_LIBRARY_PATH/TESSDATA_PREFIX
+# set accordingly. If your doko image already ships tesseract, set
+# enabled: false.
+tesseract:
+  enabled: true
+  image: "debian:12"
+  pullPolicy: IfNotPresent
+  packages:
+    - tesseract-ocr
+    - poppler-utils
+    - tesseract-ocr-eng
+    - tesseract-ocr-deu
+  binaries:
+    - /usr/bin/tesseract
+    - /usr/bin/pdftoppm
+  toolsDir: "/opt/doko-tools"
+  # Where the copied shared libraries land inside toolsDir. Adjust for arm64:
+  # /opt/doko-tools/usr/lib/aarch64-linux-gnu.
+  libDirs:
+    - /opt/doko-tools/lib/x86_64-linux-gnu
+    - /opt/doko-tools/usr/lib/x86_64-linux-gnu
+  tessdataPrefix: "/opt/doko-tools/usr/share/tesseract-ocr/5/tessdata"
+  # Replace the install script entirely if needed. It runs as `sh -ec`
+  # inside the tesseract.image container with an emptyDir mounted at /tools;
+  # everything it writes under /tools must preserve absolute paths
+  # (cp --parents is the easy way).
+  installCommand: ""
+  # Additional environment variables set on the doko container when enabled.
+  extraEnv: {}
+  resources: {}
+    # limits:
+    #   cpu: 500m
+    #   memory: 512Mi
+  # Security context applied to the install-tesseract init container only.
+  # Defaults to running as root (apt needs it).
+  initSecurityContext: {}
+
+# Image used by the render-config init container that injects the database
+# URL into doko.yaml at startup (busybox-style sh required).
+renderConfig:
+  image: "busybox:1.37"
+  resources: {}
+  # Security context for the render-config init container.
+  securityContext: {}
+
+deploymentAnnotations: {}
+
+# ---------------------------------------------------------------------
+# Storage. Declare each volume as a named entry; the chart either binds an
+# existing PVC (e.g. your SMB/Hetzner storage-box claim) or creates one.
+#
+# Example with an SMB CSI claim your scanner writes into:
+#
+#   persistence:
+#     scans:
+#       existingClaim: doko-scans-smb
+#       mountPath: /mnt/scans
+#     data:
+#       size: 10Gi
+#       mountPath: /var/lib/doko
+#
+# For raw volume definitions (CSI SMB secret refs, hostPath, NFS, ...) use
+# extraVolumes/extraVolumeMounts below.
+persistence: {}
+#  name:
+#    # Use an existing claim when set; otherwise a PVC
+#    # <fullname>-<name> is created.
+#    existingClaim: ""
+#    size: 10Gi
+#    storageClass: ""   # "-" disables the default storage class
+#    accessModes:
+#      - ReadWriteOnce
+#    annotations: {}
+#    mountPath: /var/lib/doko
+#    subPath: ""
+#    readOnly: false
+
+extraVolumes: []
+extraVolumeMounts: []
+extraEnv: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# ---------------------------------------------------------------------
+# doko configuration (rendered into doko.yaml). Mirrors the upstream config
+# schema, except for `database` which is handled by cnpg/database above and
+# `server.listen` which must stay 0.0.0.0:<port> inside a container.
+#
+# Paths here must match the mountPaths declared in persistence.
+config:
+  storage:
+    root: /var/lib/doko
+  server:
+    listen: "0.0.0.0:8080"
+    web_ui_root: ""
+    template_dir: ""
+  log:
+    level: info
+    format: text
+  sources: []
+  # Monitored locations for incoming documents. Example for an SMB share the
+  # scanner writes into:
+  #
+  #   - name: scanner
+  #     kind: local
+  #     path: /mnt/scans
+  #     poll_interval: 5s
+  #     include: ["*.pdf", "*.PDF"]
+  #     exclude: []
+  #     recursive: false
+  #     copy_mode: copy
+  #     routing_profile: default
+  #     scan_batch_mode: true
+  routing:
+    destination_root: /var/lib/doko/filed
+    path_template: "{scope}/{entity}/{category}/{year}/{document_date}_{issuer}_{document_type}_{short_id}.pdf"
+    # Category-first alternate view of filed documents; derived and
+    # rebuildable (`doko views rebuild`). Modes: symlink | copy | disabled.
+    # Use "copy" on filesystems without symlink support (plain CIFS/SMB).
+    category_view_mode: ""
+    category_destination_root: ""
+    category_path_template: ""
+  ai:
+    # Ollama Cloud for chat/classification; the API key comes from the
+    # OLLAMA_API_KEY env var (see ollama.apiKeySecret).
+    base_url: "https://ollama.com"
+    model: "deepseek-v4.1-flash"
+    # Local Ollama for embeddings (no key needed); empty falls back to base_url.
+    embedding_base_url: ""
+    embedding_model: "nomic-embed-text"
+    embedding_dims: 768
+    min_confidence: 0.7
+    timeout: 5m
+  ocr:
+    provider: tesseract
+    # Must match the tessdata installed via tesseract.packages.
+    languages:
+      - eng
+      - deu
+  retention:
+    days: 5

@@ -20,6 +20,19 @@ type RoutingRule struct {
 	//
 	// Supported placeholders are listed in Render.
 	PathTemplate string
+	// CategoryDestinationRoot and CategoryPathTemplate describe an optional
+	// parallel, category-first view of the same filed documents. The view
+	// reuses the same placeholders as PathTemplate, with {category} expanding
+	// to the full nested category path (for example
+	// "cars/c200d/insurances"). How each entry is published is governed by
+	// CategoryViewMode.
+	CategoryDestinationRoot string
+	CategoryPathTemplate    string
+	// CategoryViewMode selects how view entries are published: "disabled",
+	// "symlink", or "copy". Empty keeps the pre-mode behavior: symlink when a
+	// category template is configured, disabled otherwise. Validation of the
+	// value happens in the configuration layer.
+	CategoryViewMode string
 }
 
 var (
@@ -76,6 +89,9 @@ func (r RoutingRule) Render(m Metadata, entity Entity, docID ID, categoryPath st
 	if m.DocumentDate != nil {
 		fields["document_date"] = m.DocumentDate.Format("2006-01-02")
 		fields["year"] = strconv.Itoa(m.DocumentDate.Year())
+		// document_year is an alias for year, so category-first templates can
+		// read more naturally (e.g. "{category}/{document_year}/...").
+		fields["document_year"] = fields["year"]
 	}
 	if m.CoveredPeriod != nil {
 		fields["covered_period"] = m.CoveredPeriod.Start.Format("2006-01")
@@ -95,6 +111,46 @@ func (r RoutingRule) Render(m Metadata, entity Entity, docID ID, categoryPath st
 	}
 
 	return RenderedPath{Relative: out, Fields: fields}, nil
+}
+
+// RenderCategoryPath renders the category-first path template. It returns
+// ok=false when no category view is configured (CategoryPathTemplate empty),
+// so callers can skip the secondary symlink. The rendering uses the same
+// placeholders and sanitization as Render.
+func (r RoutingRule) RenderCategoryPath(m Metadata, entity Entity, docID ID, categoryPath string) (rendered RenderedPath, ok bool, err error) {
+	if r.CategoryPathTemplate == "" {
+		return RenderedPath{}, false, nil
+	}
+	rule := r
+	rule.PathTemplate = r.CategoryPathTemplate
+	rendered, err = rule.Render(m, entity, docID, categoryPath)
+	if err != nil {
+		return RenderedPath{}, true, err
+	}
+	return rendered, true, nil
+}
+
+// ResolvedCategoryViewMode returns the effective category view mode. An
+// explicitly configured mode wins. An empty mode keeps the historical
+// behavior: symlink when a category template is configured, disabled
+// otherwise.
+func (r RoutingRule) ResolvedCategoryViewMode() ViewMode {
+	switch ViewMode(r.CategoryViewMode) {
+	case ViewModeDisabled, ViewModeSymlink, ViewModeCopy:
+		return ViewMode(r.CategoryViewMode)
+	}
+	if r.CategoryPathTemplate == "" {
+		return ViewModeDisabled
+	}
+	return ViewModeSymlink
+}
+
+// CategoryViewEnabled reports whether the category view is active with both a
+// destination root and a path template configured.
+func (r RoutingRule) CategoryViewEnabled() bool {
+	return r.ResolvedCategoryViewMode() != ViewModeDisabled &&
+		r.CategoryDestinationRoot != "" &&
+		r.CategoryPathTemplate != ""
 }
 
 // shortID returns a short, stable, path-safe discriminator derived from a

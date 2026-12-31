@@ -66,6 +66,48 @@ templates. The following behaviors are required:
 - Preview proposed paths before applying a rule change.
 - Do not automatically relocate existing documents when configuration changes.
 
+Parallel category view
+----------------------
+
+In addition to the primary destination, Doko can maintain a parallel,
+category-first view of the same filed documents. This view is driven by the
+category tree stored in the database (not by a static mapping in
+``doko.yaml``). The primary filed files are authoritative; the view is a
+derived, rebuildable tree (see :doc:`views`).
+
+Configure it with ``category_destination_root``,
+``category_path_template`` and ``category_view_mode`` under ``routing``::
+
+    routing:
+      destination_root: /srv/doko/filed
+      path_template: "{scope}/{entity}/{category}/{year}/..."
+      category_destination_root: /srv/doko/filed-by-category
+      category_path_template: "{category}/{document_year}/document_{issuer}_{document_type}_{short_id}.pdf"
+      category_view_mode: symlink
+
+``category_path_template`` uses the same placeholders as ``path_template``.
+``{category}`` expands to the document's full nested category path (ancestors
+then self, joined with ``/``, for example ``cars/c200d/insurances``), and
+``{document_year}`` is an alias for ``{year}`` (the document-date year). A
+document assigned to ``Cars -> C200d -> Insurances`` received in 2025 is thus
+published at ``cars/c200d/insurances/2025/document_<issuer>_<type>_<short_id>.pdf``
+in the view.
+
+``category_view_mode`` selects how each entry is published:
+
+- ``symlink`` — a symbolic link back to the primary file, duplicating no
+  bytes. Requires a symlink-capable filesystem (not plain CIFS/SMB).
+- ``copy`` — a separate file with identical content, for filesystems without
+  symlink support, at the cost of duplicated storage.
+- ``disabled`` — no view entries.
+- empty — the historical behavior: ``symlink`` when a template is set,
+  ``disabled`` otherwise.
+
+Filing a document publishes the primary file first; a view problem (a
+conflict, a missing file) never fails the canonical filing but is recorded
+and repaired by ``doko views rebuild``. When no ``category_path_template``
+is set, the category view is disabled and no entry is created.
+
 Automation policy
 -----------------
 

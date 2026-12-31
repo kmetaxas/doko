@@ -39,6 +39,7 @@ type Container struct {
 	Cleanup        *app.CleanupService
 	Categories     *app.CategoryService
 	Discard        *app.DiscardService
+	Views          *app.ViewService
 
 	// Rule is the routing rule built from configuration, used for filing.
 	Rule domain.RoutingRule
@@ -89,8 +90,11 @@ func New(ctx context.Context, cfg config.Config) (*Container, error) {
 	fsFiler := filer.New()
 
 	rule := domain.RoutingRule{
-		DestinationRoot: cfg.Routing.DestinationRoot,
-		PathTemplate:    cfg.Routing.PathTemplate,
+		DestinationRoot:         cfg.Routing.DestinationRoot,
+		PathTemplate:            cfg.Routing.PathTemplate,
+		CategoryDestinationRoot: cfg.Routing.CategoryDestinationRoot,
+		CategoryPathTemplate:    cfg.Routing.CategoryPathTemplate,
+		CategoryViewMode:        cfg.Routing.CategoryViewMode,
 	}
 
 	ingester := &app.Ingester{
@@ -149,9 +153,19 @@ func New(ctx context.Context, cfg config.Config) (*Container, error) {
 		Indexing:        indexing,
 	}
 
+	views := &app.ViewService{
+		Documents:  store.Documents(),
+		Entities:   store.Entities(),
+		Categories: categories,
+		Filer:      fsFiler,
+		Entries:    store.ViewEntries(),
+		Lock:       store.TryViewLock,
+	}
+
 	filing := &app.FilingService{
 		Assets: fsStore,
 		Filer:  fsFiler,
+		Views:  views,
 	}
 
 	assembler := &app.DocumentAssembler{
@@ -207,6 +221,7 @@ func New(ctx context.Context, cfg config.Config) (*Container, error) {
 		Cleanup:         cleanup,
 		Categories:      categories,
 		Discard:         discard,
+		Views:           views,
 		Rule:            rule,
 		DestinationRoot: cfg.Routing.DestinationRoot,
 		cfg:             cfg,
@@ -216,10 +231,14 @@ func New(ctx context.Context, cfg config.Config) (*Container, error) {
 // newClassifier builds the AI classifier adapter, choosing the embed endpoint
 // and model when configured.
 func newClassifier(cfg config.AIConfig) *ollama.Client {
+	var c *ollama.Client
 	if cfg.EmbeddingModel != "" {
-		return ollama.NewWithEmbedEndpoint(cfg.BaseURL, cfg.Model, cfg.EmbeddingBaseURL, cfg.EmbeddingModel)
+		c = ollama.NewWithEmbedEndpoint(cfg.BaseURL, cfg.Model, cfg.EmbeddingBaseURL, cfg.EmbeddingModel)
+	} else {
+		c = ollama.New(cfg.BaseURL, cfg.Model)
 	}
-	return ollama.New(cfg.BaseURL, cfg.Model)
+	c.SetTimeout(cfg.Timeout.Std())
+	return c
 }
 
 // Close releases resources held by the container.

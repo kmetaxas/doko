@@ -27,8 +27,10 @@ record significant decisions under :doc:`decisions/index`.
    scan-batches
    scan-reconstruction
    classification-and-routing
+   views
    search
    interfaces
+   deployment
    security-and-operations
    implementation-plan
    decisions/index

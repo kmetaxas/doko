@@ -35,8 +35,13 @@ type Document struct {
 	Status    DocumentStatus
 	Title     string
 	FiledPath string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	// FiledRevisionID is the revision the document was published from. It
+	// lets later view rebuilds use the approved revision even if newer
+	// revisions exist. It is empty for documents filed before this was
+	// recorded.
+	FiledRevisionID ID
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 // DocumentRevision is an ordered set of page references plus approved

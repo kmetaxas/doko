@@ -35,9 +35,16 @@ const (
 	// ignores it, so it is safe to leave unset for local use.
 	EnvAPIKey = "OLLAMA_API_KEY"
 
-	// defaultTimeout bounds a single classify or embed round trip. Local
-	// models can be slow on first load, so it is generous but finite.
-	defaultTimeout = 2 * time.Minute
+	// EnvTimeout overrides the HTTP client timeout. The value must be a
+	// duration accepted by time.ParseDuration (e.g. "10m", "300s"). It is
+	// useful for hosted providers, where reconstructing a large batch can take
+	// longer than the default.
+	EnvTimeout = "OLLAMA_TIMEOUT"
+
+	// defaultTimeout bounds a single classify, reconstruct, or embed round
+	// trip. Reconstruction of a large batch against a hosted provider can be
+	// slow, so the default is generous but finite; override with EnvTimeout.
+	defaultTimeout = 10 * time.Minute
 
 	// maxErrorBody caps how much of a non-2xx response body is quoted in an
 	// error message.
@@ -85,7 +92,7 @@ func NewWithEmbedEndpoint(baseURL, chatModel, embedBaseURL, embedModel string) *
 		chatModel:    chatModel,
 		embedModel:   embedModel,
 		apiKey:       strings.TrimSpace(os.Getenv(EnvAPIKey)),
-		http:         &http.Client{Timeout: defaultTimeout},
+		http:         &http.Client{Timeout: timeoutFromEnv()},
 	}
 	return c
 }
@@ -110,8 +117,32 @@ func (c *Client) SetEmbedModel(model string) {
 	c.embedModel = model
 }
 
+// SetTimeout overrides the HTTP client timeout for subsequent requests. A
+// non-positive value restores the timeout resolved from EnvTimeout (or the
+// default), so a zero config value means "leave it to the environment".
+func (c *Client) SetTimeout(d time.Duration) {
+	if d <= 0 {
+		d = timeoutFromEnv()
+	}
+	c.http.Timeout = d
+}
+
 // BaseURL returns the normalized base URL the client sends requests to.
 func (c *Client) BaseURL() string { return c.baseURL }
+
+// timeoutFromEnv resolves the HTTP client timeout from EnvTimeout, falling back
+// to defaultTimeout when it is unset or not a positive duration.
+func timeoutFromEnv() time.Duration {
+	raw := strings.TrimSpace(os.Getenv(EnvTimeout))
+	if raw == "" {
+		return defaultTimeout
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		return defaultTimeout
+	}
+	return d
+}
 
 // normalizeBaseURL resolves the base URL and strips a trailing slash so paths
 // can be appended directly.

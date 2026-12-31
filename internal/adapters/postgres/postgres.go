@@ -99,3 +99,43 @@ func (s *Store) Pages() *SourcePageRepository { return NewSourcePageRepository(s
 func (s *Store) Classifications() *ClassificationRepository {
 	return NewClassificationRepository(s.pool)
 }
+
+// ViewEntries returns the alternate-view entry repository.
+func (s *Store) ViewEntries() *ViewEntryRepository {
+	return NewViewEntryRepository(s.pool)
+}
+
+// viewLockKey is the advisory lock key that serializes alternate-view
+// mutations (view publication and rebuilds) across doko processes. The value
+// is arbitrary but must never change between releases.
+const viewLockKey int64 = 0x76696577 // "view"
+
+// TryViewLock acquires the advisory lock serializing alternate-view
+// mutations. It holds a dedicated pooled connection for the lock's lifetime;
+// calling release returns the connection and frees the lock. It reports
+// ok=false (without error) when another process holds the lock.
+func (s *Store) TryViewLock(ctx context.Context) (release func() error, ok bool, err error) {
+	conn, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return nil, false, fmt.Errorf("postgres: acquire view lock connection: %w", err)
+	}
+
+	var acquired bool
+	if err := conn.QueryRow(ctx, "select pg_try_advisory_lock($1)", viewLockKey).Scan(&acquired); err != nil {
+		conn.Release()
+		return nil, false, fmt.Errorf("postgres: acquire view lock: %w", err)
+	}
+	if !acquired {
+		conn.Release()
+		return nil, false, nil
+	}
+
+	release = func() error {
+		defer conn.Release()
+		if _, err := conn.Exec(context.Background(), "select pg_advisory_unlock($1)", viewLockKey); err != nil {
+			return fmt.Errorf("postgres: release view lock: %w", err)
+		}
+		return nil
+	}
+	return release, true, nil
+}

@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -14,7 +15,7 @@ import (
 )
 
 // documentColumns is the column list every document query selects.
-const documentColumns = `id, batch_id, status, title, filed_path, created_at, updated_at`
+const documentColumns = `id, batch_id, status, title, filed_path, filed_revision_id, created_at, updated_at`
 
 // revisionColumns is the column list every revision query selects.
 const revisionColumns = `id, document_id, revision_number, metadata, extra, created_at`
@@ -49,8 +50,8 @@ func (r *DocumentRepository) Create(ctx context.Context, doc domain.Document) (d
 	doc.UpdatedAt = now
 
 	const query = `
-insert into documents (id, batch_id, status, title, filed_path, created_at, updated_at)
-values ($1, $2, $3, $4, $5, $6, $7)
+insert into documents (id, batch_id, status, title, filed_path, filed_revision_id, created_at, updated_at)
+values ($1, $2, $3, $4, $5, $6, $7, $8)
 returning ` + documentColumns
 
 	row := r.pool.QueryRow(ctx, query,
@@ -59,6 +60,7 @@ returning ` + documentColumns
 		string(doc.Status),
 		doc.Title,
 		doc.FiledPath,
+		sqlNullID(doc.FiledRevisionID),
 		doc.CreatedAt,
 		doc.UpdatedAt,
 	)
@@ -83,13 +85,14 @@ func (r *DocumentRepository) Get(ctx context.Context, id domain.ID) (domain.Docu
 	return doc, nil
 }
 
-// Update persists the document's status, title and filed path, stamping
-// updated_at with the current time. It returns ports.ErrNotFound when the
-// document does not exist.
+// Update persists the document's status, title, filed path and filed revision,
+// stamping updated_at with the current time. It returns ports.ErrNotFound when
+// the document does not exist.
 func (r *DocumentRepository) Update(ctx context.Context, doc domain.Document) error {
-	const query = `update documents set status = $2, title = $3, filed_path = $4, updated_at = now() where id = $1`
+	const query = `update documents set status = $2, title = $3, filed_path = $4, filed_revision_id = $5, updated_at = now() where id = $1`
 
-	tag, err := r.pool.Exec(ctx, query, string(doc.ID), string(doc.Status), doc.Title, doc.FiledPath)
+	tag, err := r.pool.Exec(ctx, query,
+		string(doc.ID), string(doc.Status), doc.Title, doc.FiledPath, sqlNullID(doc.FiledRevisionID))
 	if err != nil {
 		return fmt.Errorf("postgres: update document: %w", err)
 	}
@@ -136,6 +139,34 @@ func (r *DocumentRepository) ListByBatch(ctx context.Context, batchID domain.ID)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("postgres: list documents by batch: %w", err)
+	}
+	return docs, nil
+}
+
+// ListFiled returns every filed document in creation order. Alternate-view
+// rebuilds iterate this list; it is expected to be the bulk of an archive.
+func (r *DocumentRepository) ListFiled(ctx context.Context) ([]domain.Document, error) {
+	query := `select ` + documentColumns + `
+		from documents
+		where status = $1
+		order by created_at, id`
+
+	rows, err := r.pool.Query(ctx, query, string(domain.DocumentFiled))
+	if err != nil {
+		return nil, fmt.Errorf("postgres: list filed documents: %w", err)
+	}
+	defer rows.Close()
+
+	docs := make([]domain.Document, 0)
+	for rows.Next() {
+		doc, err := scanDocument(rows)
+		if err != nil {
+			return nil, fmt.Errorf("postgres: scan document: %w", err)
+		}
+		docs = append(docs, doc)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("postgres: list filed documents: %w", err)
 	}
 	return docs, nil
 }
@@ -229,7 +260,28 @@ func (r *DocumentRepository) LatestRevision(ctx context.Context, docID domain.ID
 	if err != nil {
 		return domain.DocumentRevision{}, fmt.Errorf("postgres: get latest revision: %w", err)
 	}
+	return r.loadRevisionPages(ctx, rev)
+}
 
+// GetRevision returns one revision by its ID with its page references in
+// order, or ports.ErrNotFound.
+func (r *DocumentRepository) GetRevision(ctx context.Context, id domain.ID) (domain.DocumentRevision, error) {
+	query := `select ` + revisionColumns + `
+		from document_revisions
+		where id = $1`
+
+	rev, err := scanRevision(r.pool.QueryRow(ctx, query, string(id)))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.DocumentRevision{}, ports.ErrNotFound
+	}
+	if err != nil {
+		return domain.DocumentRevision{}, fmt.Errorf("postgres: get revision: %w", err)
+	}
+	return r.loadRevisionPages(ctx, rev)
+}
+
+// loadRevisionPages attaches a revision's ordered page references.
+func (r *DocumentRepository) loadRevisionPages(ctx context.Context, rev domain.DocumentRevision) (domain.DocumentRevision, error) {
 	const pageQuery = `
 select page_id, rotation
 from document_revision_pages
@@ -265,20 +317,30 @@ order by position`
 // scanDocument reads one documents row.
 func scanDocument(row rowScanner) (domain.Document, error) {
 	var (
-		doc     domain.Document
-		id      string
-		batchID string
-		status  string
+		doc             domain.Document
+		id              string
+		batchID         string
+		status          string
+		filedRevisionID sql.NullString
 	)
 
-	if err := row.Scan(&id, &batchID, &status, &doc.Title, &doc.FiledPath, &doc.CreatedAt, &doc.UpdatedAt); err != nil {
+	if err := row.Scan(&id, &batchID, &status, &doc.Title, &doc.FiledPath, &filedRevisionID, &doc.CreatedAt, &doc.UpdatedAt); err != nil {
 		return domain.Document{}, err
 	}
 
 	doc.ID = domain.ID(id)
 	doc.BatchID = domain.ID(batchID)
 	doc.Status = domain.DocumentStatus(status)
+	doc.FiledRevisionID = domain.ID(filedRevisionID.String)
 	return doc, nil
+}
+
+// sqlNullID wraps an empty domain ID as SQL NULL (older rows are nullable).
+func sqlNullID(id domain.ID) sql.NullString {
+	if id == "" {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: string(id), Valid: true}
 }
 
 // scanRevision reads one document_revisions row, leaving PageRefs empty; the

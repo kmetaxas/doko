@@ -56,6 +56,15 @@ func (f *fakeDocRepo) ListByBatch(ctx context.Context, batchID domain.ID) ([]dom
 	}
 	return out, nil
 }
+func (f *fakeDocRepo) ListFiled(ctx context.Context) ([]domain.Document, error) {
+	var out []domain.Document
+	for _, d := range f.docs {
+		if d.Status == domain.DocumentFiled {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
 func (f *fakeDocRepo) SaveRevision(ctx context.Context, rev domain.DocumentRevision) (domain.DocumentRevision, error) {
 	f.revisions[rev.DocumentID] = append(f.revisions[rev.DocumentID], rev)
 	return rev, nil
@@ -66,6 +75,16 @@ func (f *fakeDocRepo) LatestRevision(ctx context.Context, docID domain.ID) (doma
 		return domain.DocumentRevision{}, ports.ErrNotFound
 	}
 	return rs[len(rs)-1], nil
+}
+func (f *fakeDocRepo) GetRevision(ctx context.Context, id domain.ID) (domain.DocumentRevision, error) {
+	for _, rs := range f.revisions {
+		for _, rev := range rs {
+			if rev.ID == id {
+				return rev, nil
+			}
+		}
+	}
+	return domain.DocumentRevision{}, ports.ErrNotFound
 }
 
 type fakeEntityRepo struct {

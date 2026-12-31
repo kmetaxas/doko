@@ -1,0 +1,6 @@
+# Lint values: static database URL (no CNPG), everything else default.
+cnpg:
+  enabled: false
+
+database:
+  url: "postgres://doko:doko@postgres:5432/doko?sslmode=disable"

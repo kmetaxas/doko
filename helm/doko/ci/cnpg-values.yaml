@@ -1,0 +1,17 @@
+# Lint values: CNPG database, default tesseract, PVC-backed storage.
+cnpg:
+  enabled: true
+  secretName: doko-pg-app
+
+ollama:
+  apiKeySecret:
+    name: doko-ollama
+
+persistence:
+  data:
+    size: 10Gi
+    mountPath: /var/lib/doko
+  scans:
+    existingClaim: doko-scans-smb
+    mountPath: /mnt/scans
+    readOnly: false

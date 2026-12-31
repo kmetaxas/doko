@@ -37,6 +37,7 @@ func NewRoot() *cobra.Command {
 	root.AddCommand(newSearchCmd())
 	root.AddCommand(newCleanupCmd())
 	root.AddCommand(newCategoryCmd())
+	root.AddCommand(newViewsCmd())
 
 	return root
 }
