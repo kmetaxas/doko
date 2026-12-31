@@ -183,11 +183,11 @@ func TestBatchAddAssetAndAssets(t *testing.T) {
 		t.Fatalf("save asset: %v", err)
 	}
 
-	if err := repo.AddAsset(ctx, batch.ID, asset.ID); err != nil {
+	if err := repo.AddAsset(ctx, batch.ID, asset.ID, "scans/2026/invoice.pdf"); err != nil {
 		t.Fatalf("add asset: %v", err)
 	}
-	// Adding the same asset again is idempotent.
-	if err := repo.AddAsset(ctx, batch.ID, asset.ID); err != nil {
+	// Adding the same asset again is idempotent and keeps the first name.
+	if err := repo.AddAsset(ctx, batch.ID, asset.ID, "renamed.pdf"); err != nil {
 		t.Fatalf("add asset again: %v", err)
 	}
 
@@ -200,5 +200,13 @@ func TestBatchAddAssetAndAssets(t *testing.T) {
 	}
 	if assets[0].ID != asset.ID || assets[0].SHA256 != "abc123" || assets[0].Size != 42 {
 		t.Fatalf("asset = %+v, want id %q sha256 %q", assets[0], asset.ID, "abc123")
+	}
+
+	names, err := repo.FileNames(ctx, batch.ID)
+	if err != nil {
+		t.Fatalf("file names: %v", err)
+	}
+	if len(names) != 1 || names[0] != "scans/2026/invoice.pdf" {
+		t.Fatalf("file names = %v, want [scans/2026/invoice.pdf]", names)
 	}
 }

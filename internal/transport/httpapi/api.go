@@ -63,11 +63,14 @@ type entityJSON struct {
 }
 
 type batchJSON struct {
-	ID        string         `json:"id"`
-	Status    string         `json:"status"`
-	SourceID  string         `json:"source_id"`
-	Notes     []string       `json:"notes"`
-	Files     int            `json:"files"`
+	ID       string   `json:"id"`
+	Status   string   `json:"status"`
+	SourceID string   `json:"source_id"`
+	Notes    []string `json:"notes"`
+	Files    int      `json:"files"`
+	// FileNames are the source paths of the scans ingested into the batch, so
+	// the UI can show what is about to be analyzed before documents exist.
+	FileNames []string       `json:"file_names,omitempty"`
 	Documents []documentJSON `json:"documents,omitempty"`
 }
 
@@ -240,6 +243,9 @@ func getBatch(c *container.Container) echo.HandlerFunc {
 
 		if assets, err := c.Store.Batches().Assets(ctx.Request().Context(), id); err == nil {
 			out.Files = len(assets)
+		}
+		if names, err := c.Store.Batches().FileNames(ctx.Request().Context(), id); err == nil {
+			out.FileNames = names
 		}
 
 		docs, err := c.Store.Documents().ListByBatch(ctx.Request().Context(), id)

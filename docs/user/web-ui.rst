@@ -7,12 +7,17 @@ single-page app with three sections, reached from the top navigation.
 Batches
 -------
 
-The main view lists your scan batches, newest first, with a status badge and
-how many notes (uncertainty flags) each carries. Click a batch to open it.
+The main view lists your scan batches, newest first, with a status badge, how
+many files each has ingested, and how many notes (uncertainty flags) it
+carries. Click a batch to open it.
 
 Batch detail is the review screen:
 
 - The batch **status** is shown at the top.
+- **Scanned files** lists the names of the files ingested into the batch, so
+  you can see what is about to be analyzed before any documents exist. The
+  names are recorded on the batch itself and survive even if the source is
+  later removed.
 - Any **notes** appear as an amber "needs your attention" panel — these are
   reconstruction uncertainties worth checking before you approve.
 - Each **document** is listed with its title, type, entity, date, issuer, and

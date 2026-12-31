@@ -129,16 +129,23 @@ func (f *fakeIngestionRepo) List(ctx context.Context, sourceID domain.ID) ([]dom
 	return out, nil
 }
 
+// fakeBatchAsset is one asset linked to a batch by the test fake, with the
+// source path recorded alongside it like the real repository does.
+type fakeBatchAsset struct {
+	assetID domain.ID
+	name    string
+}
+
 // fakeBatchRepo tracks batches per source.
 type fakeBatchRepo struct {
 	batches     map[domain.ID]domain.ScanBatch
-	batchAssets map[domain.ID][]domain.ID
+	batchAssets map[domain.ID][]fakeBatchAsset
 }
 
 func newFakeBatchRepo() *fakeBatchRepo {
 	return &fakeBatchRepo{
 		batches:     map[domain.ID]domain.ScanBatch{},
-		batchAssets: map[domain.ID][]domain.ID{},
+		batchAssets: map[domain.ID][]fakeBatchAsset{},
 	}
 }
 
@@ -172,14 +179,21 @@ func (f *fakeBatchRepo) OpenForSource(ctx context.Context, sourceID domain.ID) (
 	}
 	return domain.ScanBatch{}, ports.ErrNotFound
 }
-func (f *fakeBatchRepo) AddAsset(ctx context.Context, batchID, assetID domain.ID) error {
-	f.batchAssets[batchID] = append(f.batchAssets[batchID], assetID)
+func (f *fakeBatchRepo) AddAsset(ctx context.Context, batchID, assetID domain.ID, sourcePath string) error {
+	f.batchAssets[batchID] = append(f.batchAssets[batchID], fakeBatchAsset{assetID: assetID, name: sourcePath})
 	return nil
 }
 func (f *fakeBatchRepo) Assets(ctx context.Context, batchID domain.ID) ([]domain.Asset, error) {
 	var out []domain.Asset
-	for _, id := range f.batchAssets[batchID] {
-		out = append(out, domain.Asset{ID: id})
+	for _, fa := range f.batchAssets[batchID] {
+		out = append(out, domain.Asset{ID: fa.assetID})
+	}
+	return out, nil
+}
+func (f *fakeBatchRepo) FileNames(ctx context.Context, batchID domain.ID) ([]string, error) {
+	var out []string
+	for _, fa := range f.batchAssets[batchID] {
+		out = append(out, fa.name)
 	}
 	return out, nil
 }
@@ -299,5 +313,15 @@ func TestIngestSourceAssociatesAssetsWithBatch(t *testing.T) {
 	}
 	if len(assets) != 2 {
 		t.Fatalf("batch assets = %d, want 2", len(assets))
+	}
+
+	// The batch records the source path of each scan, so the file names are
+	// visible before analysis.
+	names, err := batches.FileNames(context.Background(), batch.ID)
+	if err != nil {
+		t.Fatalf("FileNames: %v", err)
+	}
+	if len(names) != 2 || names[0] != "a.pdf" || names[1] != "b.pdf" {
+		t.Fatalf("file names = %v, want [a.pdf b.pdf]", names)
 	}
 }

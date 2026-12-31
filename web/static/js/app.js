@@ -309,6 +309,7 @@
         el("span", {}, "Batch"),
         el("span", {}, "Status"),
         el("span", {}, "Source"),
+        el("span", {}, "Files"),
         el("span", {}, "Notes"),
         el("span", {}, ""),
       ])
@@ -316,6 +317,7 @@
 
     for (const b of batches) {
       const noteCount = (b.notes || []).length;
+      const files = b.files != null ? b.files : 0;
       const row = el(
         "div",
         {
@@ -331,6 +333,9 @@
           ),
           el("span", { class: "batch-row__source" },
             esc(state.sourcesById.get(b.source_id) || b.source_id || "—")
+          ),
+          el("span", { class: "batch-row__files" },
+            files > 0 ? String(files) : "—"
           ),
           el(
             "span",
@@ -427,6 +432,11 @@
       );
     }
 
+    // Scanned files ingested into this batch, visible before analysis so
+    // the user knows what is about to be analyzed.
+    const filesSection = buildFilesSection(batch);
+    if (filesSection) view.appendChild(filesSection);
+
     // Documents
     view.appendChild(
       el(
@@ -455,6 +465,52 @@
 
     // Actions
     view.appendChild(buildActionBar(batch));
+  }
+
+  // buildFilesSection lists the source file names ingested into the batch.
+  // Names come from the batch's own records, so they survive even after the
+  // source (and its ingestion history) is removed. Older batches may have no
+  // names recorded, in which case only the count is shown.
+  function buildFilesSection(batch) {
+    const names = batch.file_names || [];
+    const files = batch.files != null ? batch.files : names.length;
+    if (files <= 0 && !names.length) return null;
+
+    const section = el("div", {});
+
+    section.appendChild(
+      el("div", { class: "section-label" }, [
+        "Scanned files",
+        el("span", { class: "section-label__count" }, files + " total"),
+      ])
+    );
+
+    if (!names.length) {
+      section.appendChild(
+        el("p", { class: "cell-muted" },
+          files + (files === 1 ? " file" : " files") +
+          " ingested, but their names were recorded before this feature existed."
+        )
+      );
+      return section;
+    }
+
+    const list = el("div", { class: "def-list" });
+    for (const raw of names) {
+      const name = raw || "(name unavailable)";
+      const slash = name.lastIndexOf("/");
+      const base = slash === -1 ? name : name.slice(slash + 1);
+      const dir = slash === -1 ? "" : name.slice(0, slash);
+      const primary = el("div", { class: "def-row__primary" }, esc(base));
+      if (dir) {
+        primary.appendChild(
+          el("span", { class: "def-row__secondary", style: "margin-left:10px" }, esc(dir + "/"))
+        );
+      }
+      list.appendChild(el("div", { class: "def-row" }, primary));
+    }
+    section.appendChild(list);
+    return section;
   }
 
   function buildDocTable(docs, batch) {

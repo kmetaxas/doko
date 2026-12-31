@@ -64,10 +64,16 @@ type BatchRepository interface {
 	// OpenForSource returns the batch currently collecting for a source, if any.
 	OpenForSource(ctx context.Context, sourceID domain.ID) (domain.ScanBatch, error)
 	// AddAsset associates an ingested asset (scan) with a batch, preserving
-	// arrival order. It is idempotent for a repeated (batch, asset) pair.
-	AddAsset(ctx context.Context, batchID, assetID domain.ID) error
+	// arrival order. sourcePath is the path of the scanned file at its source,
+	// recorded so the batch can show what was ingested. It is idempotent for a
+	// repeated (batch, asset) pair.
+	AddAsset(ctx context.Context, batchID, assetID domain.ID, sourcePath string) error
 	// Assets returns the assets associated with a batch in arrival order.
 	Assets(ctx context.Context, batchID domain.ID) ([]domain.Asset, error)
+	// FileNames returns the source paths of the scans ingested into a batch,
+	// in arrival order. Entries recorded before names were tracked may be
+	// empty strings.
+	FileNames(ctx context.Context, batchID domain.ID) ([]string, error)
 }
 
 // AssetRepository persists asset metadata (the queryable record of an asset).

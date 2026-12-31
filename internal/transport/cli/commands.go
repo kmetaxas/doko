@@ -163,6 +163,20 @@ func newBatchInspectCmd(configPath *string) *cobra.Command {
 				fmt.Fprintf(out, "  note: %s\n", note)
 			}
 
+			names, err := c.Store.Batches().FileNames(cmd.Context(), id)
+			if err != nil {
+				return err
+			}
+			if len(names) > 0 {
+				fmt.Fprintf(out, "files (%d):\n", len(names))
+				for _, name := range names {
+					if name == "" {
+						name = "(name unavailable)"
+					}
+					fmt.Fprintf(out, "  - %s\n", name)
+				}
+			}
+
 			docs, err := c.Store.Documents().ListByBatch(cmd.Context(), id)
 			if err != nil {
 				return err

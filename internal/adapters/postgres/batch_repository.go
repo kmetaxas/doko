@@ -164,15 +164,16 @@ func (r *BatchRepository) List(ctx context.Context) ([]domain.ScanBatch, error) 
 	return batches, nil
 }
 
-// AddAsset associates an asset with a batch, preserving arrival order. It is
-// idempotent: re-adding the same asset does nothing.
-func (r *BatchRepository) AddAsset(ctx context.Context, batchID, assetID domain.ID) error {
+// AddAsset associates an asset with a batch, preserving arrival order and
+// recording the path of the scanned file at its source. It is idempotent:
+// re-adding the same asset does nothing (the first recorded name is kept).
+func (r *BatchRepository) AddAsset(ctx context.Context, batchID, assetID domain.ID, sourcePath string) error {
 	const query = `
-insert into batch_assets (batch_id, asset_id)
-values ($1, $2)
+insert into batch_assets (batch_id, asset_id, source_path)
+values ($1, $2, $3)
 on conflict (batch_id, asset_id) do nothing`
 
-	if _, err := r.pool.Exec(ctx, query, string(batchID), string(assetID)); err != nil {
+	if _, err := r.pool.Exec(ctx, query, string(batchID), string(assetID), sourcePath); err != nil {
 		return fmt.Errorf("postgres: add batch asset: %w", err)
 	}
 	return nil
@@ -205,6 +206,36 @@ order by ba.created_at, a.created_at`
 		return nil, fmt.Errorf("postgres: iterate batch assets: %w", err)
 	}
 	return assets, nil
+}
+
+// FileNames returns the source paths of the scans ingested into a batch, in
+// arrival order. Rows recorded before names were tracked (or backfilled with
+// no ingestion history to draw from) yield an empty string.
+func (r *BatchRepository) FileNames(ctx context.Context, batchID domain.ID) ([]string, error) {
+	const query = `
+select source_path
+from batch_assets
+where batch_id = $1
+order by created_at, asset_id`
+
+	rows, err := r.pool.Query(ctx, query, string(batchID))
+	if err != nil {
+		return nil, fmt.Errorf("postgres: list batch file names: %w", err)
+	}
+	defer rows.Close()
+
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, fmt.Errorf("postgres: scan batch file name: %w", err)
+		}
+		names = append(names, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("postgres: iterate batch file names: %w", err)
+	}
+	return names, nil
 }
 
 // scanBatch reads one scan_batches row. source_id is nullable: a source may be

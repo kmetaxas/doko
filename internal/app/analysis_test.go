@@ -143,7 +143,7 @@ func TestAnalysisAnalyzesBatch(t *testing.T) {
 	batchID := domain.NewID()
 	batches := newFakeBatchRepo()
 	batches.batches[batchID] = domain.ScanBatch{ID: batchID, SourceID: src, Status: domain.BatchReadyForAnalysis, CreatedAt: time.Now()}
-	batches.batchAssets[batchID] = []domain.ID{asset.ID}
+	batches.batchAssets[batchID] = []fakeBatchAsset{{assetID: asset.ID}}
 
 	docDate := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
 	classifications := &fakeClassificationRepo{}
@@ -233,7 +233,7 @@ func TestAnalysisMarksEmptyDocumentNeedsReview(t *testing.T) {
 	batchID := domain.NewID()
 	batches := newFakeBatchRepo()
 	batches.batches[batchID] = domain.ScanBatch{ID: batchID, SourceID: src, Status: domain.BatchReadyForAnalysis, CreatedAt: time.Now()}
-	batches.batchAssets[batchID] = []domain.ID{asset.ID}
+	batches.batchAssets[batchID] = []fakeBatchAsset{{assetID: asset.ID}}
 
 	docDate := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
 	documents := newFakeDocRepo()
@@ -300,7 +300,7 @@ func newAnalysisFixture(t *testing.T) (*AnalysisService, *fakeBatchRepo, *fakeDo
 	batchID := domain.NewID()
 	batches := newFakeBatchRepo()
 	batches.batches[batchID] = domain.ScanBatch{ID: batchID, SourceID: src, Status: domain.BatchReadyForAnalysis, CreatedAt: time.Now()}
-	batches.batchAssets[batchID] = []domain.ID{asset.ID}
+	batches.batchAssets[batchID] = []fakeBatchAsset{{assetID: asset.ID}}
 
 	docDate := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
 	documents := newFakeDocRepo()

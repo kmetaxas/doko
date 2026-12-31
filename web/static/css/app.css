@@ -392,7 +392,7 @@ a {
 
 .batch-list__head {
   display: grid;
-  grid-template-columns: 1.4fr 1fr 0.8fr 0.6fr 0.4fr;
+  grid-template-columns: 1.4fr 1fr 0.9fr 0.6fr 0.6fr 0.4fr;
   gap: 16px;
   padding: 12px 20px;
   font-size: 12px;
@@ -405,7 +405,7 @@ a {
 
 .batch-row {
   display: grid;
-  grid-template-columns: 1.4fr 1fr 0.8fr 0.6fr 0.4fr;
+  grid-template-columns: 1.4fr 1fr 0.9fr 0.6fr 0.6fr 0.4fr;
   gap: 16px;
   align-items: center;
   padding: 16px 20px;
@@ -438,6 +438,12 @@ a {
 .batch-row__source {
   color: var(--ink-muted);
   font-size: 13px;
+}
+
+.batch-row__files {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--ink-muted);
 }
 
 .batch-row__notes {
@@ -1550,7 +1556,8 @@ a {
     grid-template-columns: 1fr auto;
     grid-template-areas:
       "id status"
-      "source notes";
+      "source files"
+      "notes notes";
     gap: 8px 16px;
   }
   .batch-row__id {
@@ -1562,6 +1569,10 @@ a {
   }
   .batch-row__source {
     grid-area: source;
+  }
+  .batch-row__files {
+    grid-area: files;
+    justify-self: end;
   }
   .batch-row__notes {
     grid-area: notes;

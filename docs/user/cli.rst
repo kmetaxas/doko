@@ -66,7 +66,7 @@ Batches
 
     doko batch list                    # list batches with id + status
     doko batch finish <batch-id>       # collecting → ready_for_analysis
-    doko batch inspect <batch-id>      # show documents + classifications + notes
+    doko batch inspect <batch-id>      # show ingested files + documents + classifications + notes
     doko batch reopen <batch-id>       # cancel: return any batch to collecting
 
 Analysis and filing

@@ -64,7 +64,7 @@ func (g *Ingester) IngestSource(ctx context.Context, sourceID domain.ID) (Ingest
 			return result, err
 		}
 		if batchID != "" {
-			if err := g.Batches.AddAsset(ctx, batchID, asset.ID); err != nil {
+			if err := g.Batches.AddAsset(ctx, batchID, asset.ID, candidate.Path); err != nil {
 				return result, fmt.Errorf("ingest: associate %q with batch: %w", candidate.Path, err)
 			}
 		}
