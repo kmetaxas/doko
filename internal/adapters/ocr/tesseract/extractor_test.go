@@ -3,6 +3,7 @@ package tesseract
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -170,4 +171,82 @@ func containsAny(s string, candidates ...string) bool {
 		}
 	}
 	return false
+}
+
+func TestExtractPageProducesTextConfidenceAndOverlay(t *testing.T) {
+	extractor, err := NewExtractor()
+	if err != nil {
+		t.Skipf("tesseract not installed: %v", err)
+	}
+
+	result, err := extractor.ExtractPage(context.Background(), renderTextImage(t, "HELLO", 12), []string{"eng"})
+	if err != nil {
+		t.Fatalf("ExtractPage: %v", err)
+	}
+	if !strings.Contains(strings.ToUpper(result.Text), "HELLO") {
+		t.Fatalf("text = %q, want HELLO", result.Text)
+	}
+	if result.Confidence <= 0 {
+		t.Fatalf("confidence = %v, want > 0", result.Confidence)
+	}
+	if len(result.OverlayPDF) == 0 {
+		t.Fatal("no overlay PDF produced")
+	}
+	if string(result.OverlayPDF[:5]) != "%PDF-" {
+		t.Fatalf("overlay = %q..., want a PDF", string(result.OverlayPDF[:5]))
+	}
+}
+
+func TestExtractPageFallsBackWhenOverlayUnavailable(t *testing.T) {
+	// A fake tesseract that behaves normally but fails whenever the
+	// text-only PDF pass is requested: the page's text must still come
+	// through, with no overlay.
+	script := `#!/bin/sh
+skip=0
+n=0
+base=""
+for arg in "$@"; do
+	case "$arg" in
+	-c|-l) skip=1 ;;
+	textonly_pdf=1) exit 1 ;;
+	*)
+		if [ "$skip" = "1" ]; then skip=0; else
+			n=$((n+1))
+			if [ "$n" = "2" ]; then base="$arg"; fi
+		fi
+		;;
+	esac
+done
+printf 'FAKE RECOGNIZED TEXT\n' > "$base.txt"
+printf 'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\n' > "$base.tsv"
+printf '5\t1\t1\t1\t1\t1\t0\t0\t100\t50\t96\n' >> "$base.tsv"
+`
+	bin := filepath.Join(t.TempDir(), "fake-tesseract")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	extractor, err := NewExtractorWithBinary(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := extractor.ExtractPage(context.Background(), []byte("\x89PNG\r\n\x1a\n"), []string{"eng"})
+	if err != nil {
+		t.Fatalf("ExtractPage with broken pdf output: %v", err)
+	}
+	if result.Text != "FAKE RECOGNIZED TEXT\n" {
+		t.Fatalf("text = %q", result.Text)
+	}
+	if result.Confidence != 0.96 {
+		t.Fatalf("confidence = %v, want 0.96", result.Confidence)
+	}
+	if result.OverlayPDF != nil {
+		t.Fatal("overlay must be absent when the pdf pass fails")
+	}
+
+	// The plain two-output pass against the same binary works too.
+	plain, err := extractor.Extract(context.Background(), []byte("\x89PNG\r\n\x1a\n"), []string{"eng"})
+	if err != nil || plain.Text != "FAKE RECOGNIZED TEXT\n" {
+		t.Fatalf("Extract = %+v, %v", plain, err)
+	}
 }

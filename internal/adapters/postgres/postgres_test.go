@@ -45,6 +45,9 @@ truncate table
     document_revision_pages,
     document_revisions,
     documents,
+    document_locations,
+    filing_operations,
+    filing_destinations,
     source_pages,
     scan_batches,
     ingestions,
@@ -64,11 +67,11 @@ func saveSource(t *testing.T, store *Store, name string) domain.Source {
 
 	src, err := store.Sources().Save(t.Context(), domain.Source{
 		Name:           name,
-		Kind:           domain.SourceLocal,
+		Kind:           domain.SourceLocalFS,
 		Path:           "/incoming",
 		PollInterval:   30 * time.Second,
 		Patterns:       domain.IncludeExclude{Include: []string{"*.pdf"}, Recursive: true},
-		CopyMode:       domain.CopyModeCopy,
+		Completion:     domain.SourceCompletion{Action: domain.CompletionArchive},
 		RoutingProfile: domain.NewID(),
 	})
 	if err != nil {

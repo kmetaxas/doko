@@ -16,7 +16,8 @@ import (
 // sourceColumns is the column list every source query selects, in the order
 // scanSource expects.
 const sourceColumns = `id, name, kind, path, poll_interval, include_patterns,
-	exclude_patterns, recursive, copy_mode, routing_profile, scan_batch_mode,
+	exclude_patterns, recursive, routing_profile, scan_batch_mode,
+	completion_action, archive_path, settings,
 	created_at, updated_at`
 
 // SourceRepository persists domain.Source values in the sources table.
@@ -46,6 +47,17 @@ func (r *SourceRepository) Save(ctx context.Context, src domain.Source) (domain.
 	if err != nil {
 		return domain.Source{}, err
 	}
+	settings, err := encodeStringMap(src.Settings)
+	if err != nil {
+		return domain.Source{}, err
+	}
+
+	if src.Completion.Action == "" {
+		src.Completion.Action = domain.CompletionArchive
+	}
+	if src.Completion.ArchivePath == "" {
+		src.Completion.ArchivePath = domain.DefaultArchivePath
+	}
 
 	now := time.Now().UTC()
 	if src.CreatedAt.IsZero() {
@@ -56,8 +68,9 @@ func (r *SourceRepository) Save(ctx context.Context, src domain.Source) (domain.
 	const query = `
 insert into sources (
     id, name, kind, path, poll_interval, include_patterns, exclude_patterns,
-    recursive, copy_mode, routing_profile, scan_batch_mode, created_at, updated_at
-) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+    recursive, routing_profile, scan_batch_mode, completion_action,
+    archive_path, settings, created_at, updated_at
+) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 on conflict (id) do update set
     name = excluded.name,
     kind = excluded.kind,
@@ -66,9 +79,11 @@ on conflict (id) do update set
     include_patterns = excluded.include_patterns,
     exclude_patterns = excluded.exclude_patterns,
     recursive = excluded.recursive,
-    copy_mode = excluded.copy_mode,
     routing_profile = excluded.routing_profile,
     scan_batch_mode = excluded.scan_batch_mode,
+    completion_action = excluded.completion_action,
+    archive_path = excluded.archive_path,
+    settings = excluded.settings,
     created_at = sources.created_at,
     updated_at = excluded.updated_at
 returning ` + sourceColumns
@@ -82,9 +97,11 @@ returning ` + sourceColumns
 		include,
 		exclude,
 		src.Patterns.Recursive,
-		string(src.CopyMode),
 		string(src.RoutingProfile),
 		src.ScanBatchMode,
+		string(src.Completion.Action),
+		src.Completion.ArchivePath,
+		settings,
 		src.CreatedAt,
 		src.UpdatedAt,
 	))
@@ -151,8 +168,10 @@ func scanSource(row rowScanner) (domain.Source, error) {
 		pollInterval   string
 		include        []byte
 		exclude        []byte
-		copyMode       string
 		routingProfile string
+		completion     string
+		archivePath    string
+		settings       []byte
 	)
 
 	if err := row.Scan(
@@ -164,9 +183,11 @@ func scanSource(row rowScanner) (domain.Source, error) {
 		&include,
 		&exclude,
 		&src.Patterns.Recursive,
-		&copyMode,
 		&routingProfile,
 		&src.ScanBatchMode,
+		&completion,
+		&archivePath,
+		&settings,
 		&src.CreatedAt,
 		&src.UpdatedAt,
 	); err != nil {
@@ -175,7 +196,10 @@ func scanSource(row rowScanner) (domain.Source, error) {
 
 	src.ID = domain.ID(id)
 	src.Kind = domain.SourceKind(kind)
-	src.CopyMode = domain.CopyMode(copyMode)
+	src.Completion = domain.SourceCompletion{
+		Action:      domain.CompletionAction(completion),
+		ArchivePath: archivePath,
+	}
 	src.RoutingProfile = domain.ID(routingProfile)
 
 	interval, err := decodeDuration(pollInterval)
@@ -188,6 +212,9 @@ func scanSource(row rowScanner) (domain.Source, error) {
 		return domain.Source{}, err
 	}
 	if src.Patterns.Exclude, err = decodeStrings(exclude); err != nil {
+		return domain.Source{}, err
+	}
+	if src.Settings, err = decodeStringMap(settings); err != nil {
 		return domain.Source{}, err
 	}
 	return src, nil

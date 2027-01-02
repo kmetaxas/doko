@@ -331,27 +331,33 @@ func newSourceCmd() *cobra.Command {
 			kind, _ := cmd.Flags().GetString("kind")
 			path, _ := cmd.Flags().GetString("path")
 			poll, _ := cmd.Flags().GetString("poll-interval")
-			copyMode, _ := cmd.Flags().GetString("copy-mode")
+			completion, _ := cmd.Flags().GetString("completion")
 			scanBatch, _ := cmd.Flags().GetBool("scan-batch-mode")
 
 			if name == "" || path == "" {
 				return fmt.Errorf("--name and --path are required")
 			}
-			if kind != "local" && kind != "sftp" {
-				return fmt.Errorf("--kind must be local or sftp")
+			if kind != "localfs" {
+				return fmt.Errorf("--kind must be localfs (opencloud sources are configured in doko.yaml)")
 			}
 			pollInterval, err := time.ParseDuration(poll)
 			if err != nil {
 				return fmt.Errorf("invalid --poll-interval: %w", err)
 			}
+			if completion != "" && completion != "keep" && completion != "archive" && completion != "delete" {
+				return fmt.Errorf("--completion must be keep, archive, or delete")
+			}
+			if completion == "" {
+				completion = "archive"
+			}
 
 			src := domain.Source{
 				ID:            domain.NewID(),
 				Name:          name,
-				Kind:          domain.SourceKind(kind),
+				Kind:          domain.SourceLocalFS,
 				Path:          path,
 				PollInterval:  pollInterval,
-				CopyMode:      domain.CopyMode(copyMode),
+				Completion:    domain.SourceCompletion{Action: domain.CompletionAction(completion)},
 				ScanBatchMode: scanBatch,
 				CreatedAt:     time.Now(),
 				UpdatedAt:     time.Now(),
@@ -365,10 +371,10 @@ func newSourceCmd() *cobra.Command {
 		},
 	}
 	add.Flags().String("name", "", "source name")
-	add.Flags().String("kind", "local", "local or sftp")
+	add.Flags().String("kind", "localfs", "source type (localfs)")
 	add.Flags().String("path", "", "path or URL to monitor")
 	add.Flags().String("poll-interval", "30s", "polling interval")
-	add.Flags().String("copy-mode", "copy", "copy or move")
+	add.Flags().String("completion", "archive", "keep, archive, or delete")
 	add.Flags().Bool("scan-batch-mode", false, "accumulate scans into a batch")
 
 	list := &cobra.Command{

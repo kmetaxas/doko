@@ -1,10 +1,12 @@
 package postgres
 
 import (
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/kmetaxas/doko/internal/domain"
+	"github.com/kmetaxas/doko/internal/ports"
 )
 
 func TestIngestionSaveList(t *testing.T) {
@@ -98,5 +100,104 @@ func TestIngestionSaveDefaultsOccurredAt(t *testing.T) {
 	}
 	if saved.OccurredAt.IsZero() {
 		t.Error("occurred_at was not defaulted")
+	}
+}
+
+func TestIngestionAcquisitionKeyDedupAndCompletion(t *testing.T) {
+	store := testStore(t)
+	ctx := t.Context()
+	repo := store.Ingestions()
+
+	src := saveSource(t, store, "scans")
+	assetID := insertAsset(t, store, ctx)
+
+	saved, err := repo.Save(ctx, domain.Ingestion{
+		SourceID:         src.ID,
+		SourcePath:       "a.pdf",
+		AssetID:          assetID,
+		AcquisitionKey:   "scans:a.pdf:v1",
+		CandidateRef:     "storage$space!opaque",
+		CandidateVersion: `"etag-v1"`,
+		CompletionAction: domain.CompletionKeep,
+	})
+	if err != nil {
+		t.Fatalf("save keyed ingestion: %v", err)
+	}
+
+	// A retried acquisition with the same key is a conflict.
+	if _, err := repo.Save(ctx, domain.Ingestion{
+		SourceID:       src.ID,
+		SourcePath:     "a.pdf",
+		AssetID:        assetID,
+		AcquisitionKey: "scans:a.pdf:v1",
+	}); !errors.Is(err, ports.ErrConflict) {
+		t.Fatalf("duplicate acquisition = %v, want ports.ErrConflict", err)
+	}
+
+	// Rows without a key (legacy or identity-less sources) are never
+	// conflicted by the index.
+	for i := 0; i < 2; i++ {
+		if _, err := repo.Save(ctx, domain.Ingestion{
+			SourceID:   src.ID,
+			SourcePath: "a.pdf",
+			AssetID:    assetID,
+		}); err != nil {
+			t.Fatalf("save unkeyed ingestion %d: %v", i, err)
+		}
+	}
+
+	// Lookup by key.
+	found, err := repo.FindByAcquisitionKey(ctx, src.ID, "scans:a.pdf:v1")
+	if err != nil {
+		t.Fatalf("find by acquisition key: %v", err)
+	}
+	if found.ID != saved.ID || found.CandidateRef != "storage$space!opaque" || found.CandidateVersion != `"etag-v1"` {
+		t.Errorf("found = %+v, want the keyed ingestion with candidate identity", found)
+	}
+	if _, err := repo.FindByAcquisitionKey(ctx, src.ID, "missing"); !errors.Is(err, ports.ErrNotFound) {
+		t.Errorf("find missing key = %v, want ports.ErrNotFound", err)
+	}
+	if _, err := repo.FindByAcquisitionKey(ctx, domain.NewID(), "scans:a.pdf:v1"); !errors.Is(err, ports.ErrNotFound) {
+		t.Errorf("find key at wrong source = %v, want ports.ErrNotFound", err)
+	}
+	if _, err := repo.FindByAcquisitionKey(ctx, src.ID, ""); !errors.Is(err, ports.ErrNotFound) {
+		t.Errorf("find empty key = %v, want ports.ErrNotFound", err)
+	}
+
+	// Completion marking.
+	if err := repo.MarkCompletion(ctx, saved.ID, true, ""); err != nil {
+		t.Fatalf("mark completion: %v", err)
+	}
+	found, err = repo.FindByAcquisitionKey(ctx, src.ID, "scans:a.pdf:v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !found.CompletionDone {
+		t.Error("completion not recorded")
+	}
+	if err := repo.MarkCompletion(ctx, domain.NewID(), true, ""); !errors.Is(err, ports.ErrNotFound) {
+		t.Errorf("mark completion on unknown id = %v, want ports.ErrNotFound", err)
+	}
+
+	// Archive completions record the archive reference.
+	archived, err := repo.Save(ctx, domain.Ingestion{
+		SourceID:         src.ID,
+		SourcePath:       "b.pdf",
+		AssetID:          assetID,
+		AcquisitionKey:   "scans:b.pdf:v1",
+		CompletionAction: domain.CompletionArchive,
+	})
+	if err != nil {
+		t.Fatalf("save archived ingestion: %v", err)
+	}
+	if err := repo.MarkCompletion(ctx, archived.ID, true, ".processed/b.pdf"); err != nil {
+		t.Fatalf("mark archive completion: %v", err)
+	}
+	found, err = repo.FindByAcquisitionKey(ctx, src.ID, "scans:b.pdf:v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !found.CompletionDone || found.ArchiveRef != ".processed/b.pdf" {
+		t.Errorf("archived ingestion = %+v, want done with archive ref", found)
 	}
 }

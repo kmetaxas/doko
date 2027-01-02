@@ -27,10 +27,11 @@ func (a *DocumentAssembler) Assemble(ctx context.Context, rev domain.DocumentRev
 		return domain.Asset{}, fmt.Errorf("assemble: revision has no pages")
 	}
 
-	// Resolve page refs to (asset, page number) in document order.
+	// Resolve page refs to (asset, page number, overlay) in document order.
 	type located struct {
 		assetID domain.ID
 		number  int
+		overlay domain.ID
 	}
 	var ordered []located
 	for _, ref := range rev.PageRefs {
@@ -38,7 +39,7 @@ func (a *DocumentAssembler) Assemble(ctx context.Context, rev domain.DocumentRev
 		if err != nil {
 			return domain.Asset{}, fmt.Errorf("assemble: page %s: %w", ref.PageID, err)
 		}
-		ordered = append(ordered, located{page.AssetID, page.Number})
+		ordered = append(ordered, located{page.AssetID, page.Number, page.OverlayAssetID})
 	}
 
 	// Group page numbers by asset, preserving first-appearance order.
@@ -86,6 +87,36 @@ func (a *DocumentAssembler) Assemble(ctx context.Context, rev domain.DocumentRev
 		var buf bytes.Buffer
 		if err := a.PDF.Merge(ctx, sources, &buf); err != nil {
 			return domain.Asset{}, fmt.Errorf("assemble: merge: %w", err)
+		}
+		final = buf.Bytes()
+	}
+
+	// Stamp the invisible OCR text layers over the assembled pages: the
+	// filed document becomes searchable while looking exactly the same.
+	// Overlays are best-effort per page (a page that never got one —
+	// embedded text, old extraction, blank scan — simply passes through);
+	// the stamping itself is a real failure: it means the final PDF could
+	// not be processed at all.
+	overlays := make(map[int][]byte)
+	for i, l := range ordered {
+		if l.overlay == "" {
+			continue
+		}
+		rc, err := a.Assets.Open(ctx, l.overlay)
+		if err != nil {
+			continue
+		}
+		overlay, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil || len(overlay) == 0 {
+			continue
+		}
+		overlays[i+1] = overlay
+	}
+	if len(overlays) > 0 {
+		var buf bytes.Buffer
+		if err := a.PDF.OverlayPages(ctx, bytes.NewReader(final), overlays, &buf); err != nil {
+			return domain.Asset{}, fmt.Errorf("assemble: overlay text layers: %w", err)
 		}
 		final = buf.Bytes()
 	}

@@ -22,4 +22,26 @@ type Ingestion struct {
 	SourcePath string
 	AssetID    ID
 	OccurredAt time.Time
+
+	// AcquisitionKey identifies the acquisition this row belongs to, when the
+	// source can provide one ("<identity-namespace>:<candidate-ref>:<version>").
+	// A retry of the same acquisition reuses the row instead of duplicating
+	// it; a distinct occurrence (different item or version) gets its own.
+	AcquisitionKey string
+
+	// CandidateRef is the backend-specific identity of the acquired item
+	// (e.g. the OpenCloud resource id), recorded for provenance.
+	CandidateRef string
+	// CandidateVersion is the observed version token at acquisition time
+	// (e.g. an etag), when available.
+	CandidateVersion string
+
+	// CompletionAction is the source-completion action chosen for this
+	// acquisition; CompletionDone records whether it was performed. They
+	// survive restarts so a failed cleanup never re-ingests the file.
+	CompletionAction CompletionAction
+	CompletionDone   bool
+	// ArchiveRef is the archived location (relative to the source root) for
+	// archived acquisitions, once completion succeeded.
+	ArchiveRef string
 }

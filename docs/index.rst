@@ -29,6 +29,7 @@ record significant decisions under :doc:`decisions/index`.
    classification-and-routing
    views
    search
+   opencloud
    interfaces
    deployment
    security-and-operations

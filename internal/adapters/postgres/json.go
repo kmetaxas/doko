@@ -56,6 +56,35 @@ func decodeStrings(raw []byte) ([]string, error) {
 	return values, nil
 }
 
+// encodeStringMap renders a string map as JSON for a jsonb column. A nil
+// map is stored as an empty JSON object so the column can stay NOT NULL.
+func encodeStringMap(m map[string]string) ([]byte, error) {
+	if m == nil {
+		return []byte("{}"), nil
+	}
+	encoded, err := json.Marshal(m)
+	if err != nil {
+		return nil, fmt.Errorf("postgres: encode string map: %w", err)
+	}
+	return encoded, nil
+}
+
+// decodeStringMap reads a JSON object with string values from a jsonb
+// column. A nil value decodes to an empty map.
+func decodeStringMap(raw []byte) (map[string]string, error) {
+	if len(raw) == 0 {
+		return map[string]string{}, nil
+	}
+	var m map[string]string
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, fmt.Errorf("postgres: decode string map: %w", err)
+	}
+	if m == nil {
+		return map[string]string{}, nil
+	}
+	return m, nil
+}
+
 // encodeExtra renders ad-hoc, schema-less metadata as JSON for a jsonb column.
 // A nil map is stored as an empty JSON object so the column can stay NOT NULL.
 func encodeExtra(extra map[string]any) ([]byte, error) {

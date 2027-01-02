@@ -105,6 +105,21 @@ func (s *Store) ViewEntries() *ViewEntryRepository {
 	return NewViewEntryRepository(s.pool)
 }
 
+// Destinations returns the filing destination registry.
+func (s *Store) Destinations() *DestinationRegistryImpl {
+	return NewDestinationRegistry(s.pool)
+}
+
+// Filings returns the filing operation repository.
+func (s *Store) Filings() *FilingRepositoryImpl {
+	return NewFilingRepository(s.pool)
+}
+
+// Locations returns the document storage reference repository.
+func (s *Store) Locations() *LocationRepositoryImpl {
+	return NewLocationRepository(s.pool)
+}
+
 // viewLockKey is the advisory lock key that serializes alternate-view
 // mutations (view publication and rebuilds) across doko processes. The value
 // is arbitrary but must never change between releases.

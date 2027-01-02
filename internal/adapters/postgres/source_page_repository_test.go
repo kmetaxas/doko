@@ -127,3 +127,47 @@ func TestSourcePageListByAssetEmpty(t *testing.T) {
 		t.Errorf("list for unknown asset returned %d rows, want 0", len(pages))
 	}
 }
+
+func TestSourcePageOverlayAssetIDRoundTrip(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	store := testStore(t)
+	ctx := t.Context()
+	repo := store.Pages()
+
+	assetID := insertAsset(t, store, ctx)
+
+	saved, err := repo.Save(ctx, domain.SourcePage{
+		AssetID:        assetID,
+		Number:         1,
+		Text:           "page one",
+		OverlayAssetID: domain.NewID(),
+	})
+	if err != nil {
+		t.Fatalf("save with overlay: %v", err)
+	}
+	got, err := repo.Get(ctx, saved.ID)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if got.OverlayAssetID != saved.OverlayAssetID {
+		t.Errorf("overlay id = %q, want %q", got.OverlayAssetID, saved.OverlayAssetID)
+	}
+
+	// Upserting without an overlay clears the reference.
+	if _, err := repo.Save(ctx, domain.SourcePage{
+		AssetID: assetID,
+		Number:  1,
+		Text:    "page one re-extracted",
+	}); err != nil {
+		t.Fatalf("upsert without overlay: %v", err)
+	}
+	got, err = repo.Get(ctx, saved.ID)
+	if err != nil {
+		t.Fatalf("get after upsert: %v", err)
+	}
+	if got.OverlayAssetID != "" {
+		t.Errorf("overlay id after upsert = %q, want cleared", got.OverlayAssetID)
+	}
+}

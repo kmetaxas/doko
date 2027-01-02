@@ -17,13 +17,14 @@ func TestSourceSaveGetList(t *testing.T) {
 	routingProfile := domain.NewID()
 	saved, err := repo.Save(ctx, domain.Source{
 		Name:           "scans",
-		Kind:           domain.SourceSFTP,
-		Path:           "/srv/scans",
+		Kind:           domain.SourceOpenCloud,
+		Path:           "/Inbox",
 		PollInterval:   90 * time.Second,
 		Patterns:       domain.IncludeExclude{Include: []string{"*.pdf", "*.jpg"}, Exclude: []string{"*.tmp"}, Recursive: true},
-		CopyMode:       domain.CopyModeMove,
+		Completion:     domain.SourceCompletion{Action: domain.CompletionKeep},
 		RoutingProfile: routingProfile,
 		ScanBatchMode:  true,
+		Settings:       map[string]string{domain.SourceSettingConnection: "family-cloud", domain.SourceSettingSpaceID: "storage$space"},
 	})
 	if err != nil {
 		t.Fatalf("save source: %v", err)
@@ -39,11 +40,11 @@ func TestSourceSaveGetList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get source: %v", err)
 	}
-	if got.ID != saved.ID || got.Name != "scans" || got.Kind != domain.SourceSFTP {
+	if got.ID != saved.ID || got.Name != "scans" || got.Kind != domain.SourceOpenCloud {
 		t.Errorf("get source = %+v, want %+v", got, saved)
 	}
-	if got.Path != "/srv/scans" {
-		t.Errorf("path = %q, want %q", got.Path, "/srv/scans")
+	if got.Path != "/Inbox" {
+		t.Errorf("path = %q, want %q", got.Path, "/Inbox")
 	}
 	if got.PollInterval != 90*time.Second {
 		t.Errorf("poll interval = %v, want %v", got.PollInterval, 90*time.Second)
@@ -57,8 +58,11 @@ func TestSourceSaveGetList(t *testing.T) {
 	if len(got.Patterns.Exclude) != 1 || got.Patterns.Exclude[0] != "*.tmp" {
 		t.Errorf("exclude patterns = %#v, want [*.tmp]", got.Patterns.Exclude)
 	}
-	if got.CopyMode != domain.CopyModeMove {
-		t.Errorf("copy mode = %q, want %q", got.CopyMode, domain.CopyModeMove)
+	if got.Completion.Action != domain.CompletionKeep {
+		t.Errorf("completion action = %q, want keep", got.Completion.Action)
+	}
+	if got.Settings[domain.SourceSettingSpaceID] != "storage$space" {
+		t.Errorf("settings = %#v, want space id to round-trip", got.Settings)
 	}
 	if got.RoutingProfile != routingProfile {
 		t.Errorf("routing profile = %q, want %q", got.RoutingProfile, routingProfile)

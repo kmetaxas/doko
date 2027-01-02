@@ -6,10 +6,13 @@ Incoming document monitoring
 
 Each source defines:
 
-- Connector: local directory or SFTP initially.
+- Connector: local directory (``localfs``) or OpenCloud space directory
+  (``opencloud``); see :doc:`opencloud` for the remote variant.
 - Inclusion/exclusion patterns and recursion.
 - Polling interval and file-readiness rules.
-- Copy or move policy.
+- Completion policy: ``keep`` (remote default), ``archive`` (move into a
+  hidden ``.processed`` directory; local default), or ``delete``
+  (explicit opt-in only).
 - Scan-batch mode.
 - Permitted processing providers.
 - Destination routing profile.
@@ -39,8 +42,33 @@ Safety rules
   loops.
 - Never follow source symlinks outside permitted roots.
 - Record repeated ingestion occurrences even when bytes are deduplicated.
-- Do not delete changed source files.
-- Default to **copy** until move behavior has been validated.
+- Do not delete changed source files: remote completion verifies the
+  candidate's identity (resource id and etag) before any destructive
+  action and refuses when the file changed.
+- Remote originals are never pruned by Doko; retention at the remote
+  system is the operator's decision.
+
+Text extraction policy
+----------------------
+
+``ocr.text_layer_policy`` controls when text embedded in an incoming PDF is
+trusted over OCR:
+
+- ``always_ocr`` (the default) rasterizes and OCRs every page. Safe: OCR
+  quality is uniform and predictable, at the cost of re-recognizing
+  digitally born pages.
+- ``prefer_embedded`` inspects each page's embedded text layer first
+  (Poppler ``pdftotext``) and uses it verbatim when it passes a
+  conservative usability gate: enough content and words to be prose, and no
+  meaningful share of garbage characters. Inspection failure or an unusable
+  layer falls back to OCR, so a picky gate can never lose a page.
+
+With ``ocr.searchable_pdf`` enabled, the OCR pass also produces each page's
+invisible text layer (a text-only PDF from the same single tesseract
+invocation). When a document is assembled for filing, the layers are
+stamped over the original pages: the filed PDF looks exactly the same but
+is full-text searchable. Pages whose text came from the embedded layer need
+no overlay — they are searchable already.
 
 Processing pipeline
 -------------------

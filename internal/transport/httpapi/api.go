@@ -5,9 +5,9 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -413,14 +413,19 @@ func discardDocument(c *container.Container) echo.HandlerFunc {
 
 // searchHitJSON is a search result row.
 type searchHitJSON struct {
-	DocumentID   string   `json:"document_id"`
-	Kind         string   `json:"kind"`
-	Snippet      string   `json:"snippet"`
-	Title        string   `json:"title"`
-	DocumentType string   `json:"document_type"`
-	EntityName   string   `json:"entity"`
-	FiledPath    string   `json:"filed_path,omitempty"`
-	PageRefs     []string `json:"page_refs"`
+	DocumentID   string `json:"document_id"`
+	Kind         string `json:"kind"`
+	Snippet      string `json:"snippet"`
+	Title        string `json:"title"`
+	DocumentType string `json:"document_type"`
+	EntityName   string `json:"entity"`
+	FiledPath    string `json:"filed_path,omitempty"`
+	// FileState is the filed file's lazily-observed availability: "ok",
+	// "missing", "inaccessible", "content_changed", or "unknown" for
+	// documents filed before storage references existed. Empty when the
+	// hit is not a filed document.
+	FileState string   `json:"file_state,omitempty"`
+	PageRefs  []string `json:"page_refs"`
 }
 
 func searchDocuments(c *container.Container) echo.HandlerFunc {
@@ -454,7 +459,7 @@ func searchDocuments(c *container.Container) echo.HandlerFunc {
 			for i, r := range h.PageRefs {
 				refs[i] = string(r)
 			}
-			out = append(out, searchHitJSON{
+			row := searchHitJSON{
 				DocumentID:   string(h.DocumentID),
 				Kind:         string(h.Kind),
 				Snippet:      h.Snippet,
@@ -463,10 +468,30 @@ func searchDocuments(c *container.Container) echo.HandlerFunc {
 				EntityName:   h.EntityName,
 				FiledPath:    h.FiledPath,
 				PageRefs:     refs,
-			})
+			}
+			if row.FiledPath != "" && h.DocumentID != "" {
+				// The observed availability decides whether the link
+				// leads anywhere; it is one primary-key lookup per filed
+				// hit and the search limit bounds the count.
+				row.FileState = filedFileState(ctx.Request().Context(), c.Store.Locations(), h.DocumentID)
+			}
+			out = append(out, row)
 		}
 		return ctx.JSON(http.StatusOK, out)
 	}
+}
+
+// filedFileState resolves a filed document's availability: the
+// lazily-observed location state when the document has a storage reference,
+// or "unknown" for documents filed before storage references existed. The
+// retrieval endpoint re-validates on every open; this state is the last
+// observation, not a guarantee.
+func filedFileState(ctx context.Context, locations ports.LocationRepository, documentID domain.ID) string {
+	loc, err := locations.Get(ctx, documentID)
+	if err != nil {
+		return "unknown"
+	}
+	return string(loc.State)
 }
 
 // documentDetailJSON is the full detail of one document.
@@ -487,7 +512,9 @@ type documentDetailJSON struct {
 	Extra         map[string]any `json:"extra,omitempty"`
 	Pages         int            `json:"pages"`
 	FiledPath     string         `json:"filed_path,omitempty"`
-	PageTexts     []pageTextJSON `json:"page_texts,omitempty"`
+	// FileState is the filed file's availability; see searchHitJSON.
+	FileState string         `json:"file_state,omitempty"`
+	PageTexts []pageTextJSON `json:"page_texts,omitempty"`
 }
 
 // pageTextJSON is the extracted/OCR'd content of a single page within a
@@ -525,6 +552,17 @@ func getDocument(c *container.Container) echo.HandlerFunc {
 		}
 		if doc.Status == domain.DocumentFiled {
 			out.FiledPath = doc.FiledPath
+			// The location record is destination-neutral and survives
+			// renames at the destination; prefer its last known path and
+			// surface the observed availability.
+			if loc, err := c.Store.Locations().Get(ctx.Request().Context(), id); err == nil {
+				if loc.LastKnownPath != "" {
+					out.FiledPath = loc.LastKnownPath
+				}
+				out.FileState = string(loc.State)
+			} else if doc.FiledPath != "" {
+				out.FileState = "unknown" // filed before storage references existed
+			}
 		}
 
 		if rev, err := c.Store.Documents().LatestRevision(ctx.Request().Context(), id); err == nil {
@@ -584,7 +622,9 @@ func resolvePageTexts(ctx context.Context, pages ports.SourcePageRepository, ref
 	return out, nil
 }
 
-// getDocumentFile serves the filed PDF of a document, inline.
+// getDocumentFile serves the filed PDF of a document, inline. Retrieval goes
+// through the destination-neutral storage reference; no local path is joined
+// here, and remote destinations stream through the adapter.
 func getDocumentFile(c *container.Container) echo.HandlerFunc {
 	return func(ctx echo.Context) error {
 		id, err := domain.ParseID(ctx.Param("id"))
@@ -592,44 +632,33 @@ func getDocumentFile(c *container.Container) echo.HandlerFunc {
 			return echo.NewHTTPError(http.StatusBadRequest, "invalid document id")
 		}
 
-		doc, err := c.Store.Documents().Get(ctx.Request().Context(), id)
+		file, err := c.DocumentFiles.Open(ctx.Request().Context(), id)
 		if err != nil {
 			if errors.Is(err, ports.ErrNotFound) {
-				return echo.NewHTTPError(http.StatusNotFound, "document not found")
+				return echo.NewHTTPError(http.StatusNotFound, "filed document not found")
 			}
 			return errJSON(err)
 		}
-		if doc.Status != domain.DocumentFiled || doc.FiledPath == "" {
-			return echo.NewHTTPError(http.StatusNotFound, "document is not filed")
-		}
+		defer file.Content.Close()
 
-		// Mirror the filer's confinement checks: reject absolute or escaping
-		// relative paths, then verify the joined path stays within the root.
-		clean := filepath.Clean(doc.FiledPath)
-		if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-			return echo.NewHTTPError(http.StatusNotFound, "filed path escapes destination")
+		ctx.Response().Header().Set(echo.HeaderContentType, "application/pdf")
+		ctx.Response().Header().Set("Content-Disposition",
+			fmt.Sprintf(`inline; filename=%q`, file.Name))
+		if file.Size > 0 {
+			ctx.Response().Header().Set(echo.HeaderContentLength, strconv.FormatInt(file.Size, 10))
 		}
-		absolute := filepath.Join(c.DestinationRoot, clean)
-		if !confined(c.DestinationRoot, absolute) {
-			return echo.NewHTTPError(http.StatusNotFound, "filed path escapes destination")
+		if file.Location.State == domain.LocationContentChanged {
+			// The destination's bytes differ from what Doko published:
+			// Doko's extracted text and metadata may be stale. Surface it
+			// so clients can warn, never silently serve as if consistent.
+			ctx.Response().Header().Set("X-Doko-Content-Changed", "true")
 		}
-
-		if _, err := os.Stat(absolute); err != nil {
-			return echo.NewHTTPError(http.StatusNotFound, "filed file not found")
+		_, err = io.Copy(ctx.Response(), file.Content)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, "failed streaming document")
 		}
-		return ctx.File(absolute)
+		return nil
 	}
-}
-
-// confined reports whether dest is within root after cleaning, mirroring the
-// confinement check used when filing.
-func confined(root, dest string) bool {
-	rootClean := filepath.Clean(root)
-	rel, err := filepath.Rel(rootClean, dest)
-	if err != nil {
-		return false
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // categoryJSON is a category with its nested path.

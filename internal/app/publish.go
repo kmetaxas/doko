@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/kmetaxas/doko/internal/domain"
@@ -11,6 +12,10 @@ import (
 // PublishService files the approved documents of a batch: for each ready
 // document it assembles the merged PDF and publishes it to the configured
 // destination. Documents that still need review are skipped, never filed.
+//
+// A filing failure for one document never stops the others: publication is
+// per-document, journaled, and retryable, so a partially failed batch is
+// recovered by running publish again.
 type PublishService struct {
 	Batches    ports.BatchRepository
 	Documents  ports.DocumentRepository
@@ -18,7 +23,6 @@ type PublishService struct {
 	Assembler  *DocumentAssembler
 	Filing     *FilingService
 	Categories *CategoryService
-	Rule       domain.RoutingRule
 }
 
 // PublishResult summarizes a batch publication.
@@ -37,6 +41,12 @@ type PublishResult struct {
 	// whose category view entry did not (conflict, missing source, or
 	// failure). They are filed and repaired with `doko views rebuild`.
 	ViewIssues int
+	// Failed counts documents whose filing errored; their operations remain
+	// active and a publish retry recovers them.
+	Failed int
+	// Conflicts counts documents whose destination already had a foreign
+	// file; they need operator attention before a retry.
+	Conflicts int
 }
 
 // ApproveAndPublish approves the batch (if not already) and files its ready
@@ -80,65 +90,13 @@ func (s *PublishService) PublishBatch(ctx context.Context, batchID domain.ID) (P
 	result := PublishResult{BatchID: batchID}
 	pending := 0
 	for _, doc := range docs {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
 		switch doc.Status {
 		case domain.DocumentReady:
-			rev, err := s.Documents.LatestRevision(ctx, doc.ID)
-			if err != nil {
-				return result, fmt.Errorf("publish: revision for %s: %w", doc.ID, err)
-			}
-
-			// A document with no pages (a reconstruction artifact) cannot be
-			// assembled into a PDF. Skip it rather than abort the whole batch.
-			if len(rev.PageRefs) == 0 {
-				result.Skipped++
-				result.SkippedNoPages++
+			if s.publishDocument(ctx, doc, &result) {
 				pending++
-				continue
-			}
-
-			entity, err := s.Entities.Get(ctx, rev.Metadata.EntityID)
-			if err != nil || entity.Name == "" {
-				// Unknown ownership must never be filed silently.
-				result.Skipped++
-				result.SkippedNoOwner++
-				pending++
-				continue
-			}
-
-			asset, err := s.Assembler.Assemble(ctx, rev)
-			if err != nil {
-				return result, fmt.Errorf("publish: assemble %s: %w", doc.ID, err)
-			}
-
-			categoryPath := ""
-			if rev.Metadata.CategoryID != "" && s.Categories != nil {
-				if p, err := s.Categories.Path(ctx, rev.Metadata.CategoryID); err == nil {
-					categoryPath = p
-				}
-			}
-
-			filingResult, err := s.Filing.File(ctx, FileRequest{
-				AssetID:      asset.ID,
-				DocumentID:   doc.ID,
-				RevisionID:   rev.ID,
-				CategoryPath: categoryPath,
-				Rule:         s.Rule,
-				Metadata:     rev.Metadata,
-				Entity:       entity,
-			})
-			if err != nil {
-				return result, fmt.Errorf("publish: file %s: %w", doc.ID, err)
-			}
-
-			doc.Status = domain.DocumentFiled
-			doc.FiledPath = filingResult.Relative
-			doc.FiledRevisionID = rev.ID
-			if err := s.Documents.Update(ctx, doc); err != nil {
-				return result, fmt.Errorf("publish: mark filed %s: %w", doc.ID, err)
-			}
-			result.Filed++
-			if filingResult.CategoryError != "" {
-				result.ViewIssues++
 			}
 		case domain.DocumentNeedsReview:
 			result.Skipped++
@@ -157,4 +115,70 @@ func (s *PublishService) PublishBatch(ctx context.Context, batchID domain.ID) (P
 		}
 	}
 	return result, nil
+}
+
+// publishDocument assembles and files one ready document, recording the
+// outcome on the result. It reports whether the document remains unfiled.
+// A filing error is recorded, never fatal to the batch: the operation
+// journal keeps the attempt recoverable.
+func (s *PublishService) publishDocument(ctx context.Context, doc domain.Document, result *PublishResult) bool {
+	rev, err := s.Documents.LatestRevision(ctx, doc.ID)
+	if err != nil {
+		result.Failed++
+		return true
+	}
+
+	// A document with no pages (a reconstruction artifact) cannot be
+	// assembled into a PDF. Skip it rather than abort the whole batch.
+	if len(rev.PageRefs) == 0 {
+		result.Skipped++
+		result.SkippedNoPages++
+		return true
+	}
+
+	entity, err := s.Entities.Get(ctx, rev.Metadata.EntityID)
+	if err != nil || entity.Name == "" {
+		// Unknown ownership must never be filed silently.
+		result.Skipped++
+		result.SkippedNoOwner++
+		return true
+	}
+
+	asset, err := s.Assembler.Assemble(ctx, rev)
+	if err != nil {
+		result.Failed++
+		return true
+	}
+
+	categoryPath := ""
+	if rev.Metadata.CategoryID != "" && s.Categories != nil {
+		if p, err := s.Categories.Path(ctx, rev.Metadata.CategoryID); err == nil {
+			categoryPath = p
+		}
+	}
+
+	filingResult, err := s.Filing.File(ctx, FileRequest{
+		AssetID:      asset.ID,
+		AssetSHA256:  asset.SHA256,
+		AssetSize:    asset.Size,
+		DocumentID:   doc.ID,
+		RevisionID:   rev.ID,
+		CategoryPath: categoryPath,
+		Metadata:     rev.Metadata,
+		Entity:       entity,
+	})
+	if err != nil {
+		if errors.Is(err, ports.ErrAlreadyExists) {
+			result.Conflicts++
+			return true
+		}
+		result.Failed++
+		return true
+	}
+
+	result.Filed++
+	if filingResult.CategoryError != "" {
+		result.ViewIssues++
+	}
+	return false
 }

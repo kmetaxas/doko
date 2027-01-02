@@ -40,7 +40,8 @@ FROM debian:${DEBIAN_VERSION}
 
 # OCR tooling doko execs at runtime:
 #   - tesseract-ocr        the OCR engine itself
-#   - poppler-utils        pdftoppm, used to rasterize PDF pages
+#   - poppler-utils        pdftoppm (rasterize PDF pages for OCR) and
+#                         pdftotext (embedded text-layer inspection)
 #   - tesseract-ocr-*     language data matching ocr.languages in doko.yaml
 #                         (eng, deu, fra, ell; add more as needed)
 # curl is only used by the container HEALTHCHECK.

@@ -195,6 +195,40 @@
   /* ------------------------------------------------------------------ *
    * Reusable fragments
    * ------------------------------------------------------------------ */
+  // fileStatePill renders the availability pill for a filed document's
+  // remote file: ok stays silent (the normal case needs no noise), degraded
+  // observations warn so users know what an "Open file" click may lead to.
+  function fileStatePill(state) {
+    const meta = {
+      missing: {
+        label: "File missing",
+        tone: "error",
+        title: "The file was not found at the destination when last checked. It may have been moved or deleted outside Doko.",
+      },
+      inaccessible: {
+        label: "Destination unreachable",
+        tone: "warning",
+        title: "The filing destination could not be reached when last checked. The file may still be there.",
+      },
+      content_changed: {
+        label: "File changed",
+        tone: "warning",
+        title: "The file changed at the destination after filing. Doko's extracted text may be stale.",
+      },
+      unknown: {
+        label: "Unverified",
+        tone: "neutral",
+        title: "This document was filed before storage references existed; its file has not been checked.",
+      },
+    }[state];
+    if (!meta) return null;
+    return el(
+      "span",
+      { class: "pill pill--" + meta.tone, title: meta.title },
+      [el("span", { class: "pill__dot" }), meta.label]
+    );
+  }
+
   function statusPill(meta, key) {
     const cls = ["pill", "pill--" + meta.tone];
     if (meta.progress) cls.push("pill--progress");
@@ -1820,6 +1854,8 @@
       head.appendChild(el("span", { class: "tag-summary" }, "summary"));
     }
     if (r.filed_path) {
+      const fileState = fileStatePill(r.file_state);
+      if (fileState) head.appendChild(fileState);
       head.appendChild(
         el(
           "a",
@@ -2055,14 +2091,18 @@
       );
     }
 
-    // Filed file.
+    // Filed file. The link goes through the storage reference, so it keeps
+    // working after renames at the destination; the state pill warns when
+    // the last observation was degraded.
     if (doc.filed_path) {
+      const statePill = fileStatePill(doc.file_state);
       view.appendChild(
         el("div", { class: "action-bar" }, [
           el("span", { class: "action-bar__hint" }, [
             "Filed at ",
             el("span", { class: "cell-mono" }, esc(doc.filed_path)),
           ]),
+          statePill,
           el(
             "a",
             {

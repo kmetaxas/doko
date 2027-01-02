@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/kmetaxas/doko/internal/domain"
 	"github.com/kmetaxas/doko/internal/ports"
@@ -105,5 +106,42 @@ func TestResolvePageTextsPropagatesError(t *testing.T) {
 	_, err := resolvePageTexts(context.Background(), pages, []domain.PageRef{{PageID: domain.NewID()}})
 	if !errors.Is(err, want) {
 		t.Fatalf("err = %v, want %v", err, want)
+	}
+}
+
+// fakeLocationRepo is a minimal in-memory LocationRepository for testing
+// filedFileState.
+type fakeLocationRepo struct {
+	locs map[domain.ID]domain.DocumentLocation
+}
+
+func (f *fakeLocationRepo) Save(ctx context.Context, documentID domain.ID, loc domain.DocumentLocation) error {
+	return nil
+}
+
+func (f *fakeLocationRepo) Get(ctx context.Context, documentID domain.ID) (domain.DocumentLocation, error) {
+	loc, ok := f.locs[documentID]
+	if !ok {
+		return domain.DocumentLocation{}, ports.ErrNotFound
+	}
+	return loc, nil
+}
+
+func (f *fakeLocationRepo) Observe(ctx context.Context, documentID domain.ID, state domain.LocationState, observedAt time.Time) error {
+	return nil
+}
+
+func TestFiledFileState(t *testing.T) {
+	id := domain.NewID()
+	repo := &fakeLocationRepo{locs: map[domain.ID]domain.DocumentLocation{
+		id: {State: domain.LocationContentChanged},
+	}}
+
+	if got := filedFileState(context.Background(), repo, id); got != "content_changed" {
+		t.Fatalf("state = %q, want content_changed", got)
+	}
+	// No storage reference (filed before references existed).
+	if got := filedFileState(context.Background(), repo, domain.NewID()); got != "unknown" {
+		t.Fatalf("state = %q, want unknown", got)
 	}
 }

@@ -55,15 +55,39 @@ routing destination in ``config`` must match the declared mount paths.
 OCR tooling
 -----------
 
-Doko OCR is exec-based: the ``tesseract`` and ``pdftoppm`` binaries must be
-on PATH inside the container. They are baked into the image at build time —
-the repository ``Dockerfile`` installs ``tesseract-ocr``, ``poppler-utils``
-and the language packs (``eng``, ``deu``, ``fra``, ``ell``) — and nothing is
-installed at runtime. Because the binaries are dynamically linked, the doko
-image must be glibc-based (the ``Dockerfile`` builds ``FROM debian:12-slim``).
-OCR languages (``ocr.languages`` in ``doko.yaml``) must match the tessdata
-shipped in the image; additional languages require an image rebuild with the
-matching ``tesseract-ocr-<lang>`` package.
+Doko OCR is exec-based: the ``tesseract``, ``pdftoppm`` and ``pdftotext``
+binaries must be on PATH inside the container. They are baked into the
+image at build time — the repository ``Dockerfile`` installs
+``tesseract-ocr``, ``poppler-utils`` and the language packs (``eng``,
+``deu``, ``fra``, ``ell``) — and nothing is installed at runtime.
+``pdftotext`` ships with ``poppler-utils`` and is needed for the
+``prefer_embedded`` text-layer policy; tesseract's PDF output (used for
+searchable filed PDFs) needs its ``pdf.ttf``, which the distro packages
+include. Because the binaries are dynamically linked, the doko image must
+be glibc-based (the ``Dockerfile`` builds ``FROM debian:12-slim``). OCR
+languages (``ocr.languages`` in ``doko.yaml``) must match the tessdata
+shipped in the image; additional languages require an image rebuild with
+the matching ``tesseract-ocr-<lang>`` package.
+
+OpenCloud connectivity
+----------------------
+
+Nothing OpenCloud-related is deployed by the chart: OpenCloud is an external
+system Doko reaches over HTTPS. The connection URL, credentials (app token
+or OAuth2 client credentials, supplied as secrets), and the TLS CA bundle
+belong in the rendered ``doko.yaml``. See :doc:`opencloud` for the
+configuration and the wire behavior the integration relies on.
+
+Browser authentication
+----------------------
+
+To restrict the web UI and API to members of an identity-provider group,
+configure ``auth.oidc`` (issuer, client id, redirect URL) and
+``auth.allowed_groups`` in the rendered ``doko.yaml``. Without it Doko
+serves unauthenticated, for trusted networks only. Sessions are signed
+cookies (the signing key is generated at startup, so a pod restart logs
+users out); the client secret, when the issuer requires one, is read from
+a file path or environment variable, never from the ConfigMap.
 
 AI providers
 ------------

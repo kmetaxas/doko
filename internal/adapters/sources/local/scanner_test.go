@@ -35,7 +35,7 @@ func scanSource(t *testing.T, path string, patterns domain.IncludeExclude) []sca
 	t.Helper()
 	candidates, err := New().Scan(context.Background(), domain.Source{
 		Name:     "test",
-		Kind:     domain.SourceLocal,
+		Kind:     domain.SourceLocalFS,
 		Path:     path,
 		Patterns: patterns,
 	})
@@ -365,7 +365,7 @@ func TestOpenReturnsCandidateBytes(t *testing.T) {
 		t.Fatalf("len(candidates) = %d, want 1", len(candidates))
 	}
 
-	reader, err := New().Open(context.Background(), src, candidates[0].Path)
+	reader, err := New().Open(context.Background(), src, candidates[0])
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -383,7 +383,7 @@ func TestOpenReturnsCandidateBytes(t *testing.T) {
 func TestOpenNonexistentReturnsNotFound(t *testing.T) {
 	root := t.TempDir()
 
-	_, err := New().Open(context.Background(), domain.Source{Name: "test", Path: root}, "missing.txt")
+	_, err := New().Open(context.Background(), domain.Source{Name: "test", Path: root}, ports.Candidate{Path: "missing.txt"})
 	if err == nil {
 		t.Fatal("Open: got nil error, want error for a missing candidate")
 	}
@@ -409,7 +409,7 @@ func TestOpenRejectsEscapingPath(t *testing.T) {
 		filepath.Join("sub", "..", "..", "outside.txt"),
 		outside,
 	} {
-		reader, err := New().Open(context.Background(), src, relPath)
+		reader, err := New().Open(context.Background(), src, ports.Candidate{Path: relPath})
 		if err == nil {
 			reader.Close()
 			t.Errorf("Open(%q): got nil error, want escape error", relPath)
@@ -420,7 +420,7 @@ func TestOpenRejectsEscapingPath(t *testing.T) {
 		}
 	}
 
-	reader, err := New().Open(context.Background(), src, "inside.txt")
+	reader, err := New().Open(context.Background(), src, ports.Candidate{Path: "inside.txt"})
 	if err != nil {
 		t.Fatalf("Open(%q): %v", "inside.txt", err)
 	}
@@ -430,16 +430,29 @@ func TestOpenRejectsEscapingPath(t *testing.T) {
 func TestOpenEmptyCandidatePathReturnsError(t *testing.T) {
 	root := t.TempDir()
 
-	_, err := New().Open(context.Background(), domain.Source{Name: "test", Path: root}, "")
+	_, err := New().Open(context.Background(), domain.Source{Name: "test", Path: root}, ports.Candidate{})
 	if err == nil {
 		t.Fatal("Open: got nil error, want error for an empty candidate path")
 	}
 }
 
-func TestArchiveMovesToProcessed(t *testing.T) {
+// completeSource builds a source and recorded ingestion for completion tests.
+func completeSource(dir string, action domain.CompletionAction) (domain.Source, domain.Ingestion) {
+	src := domain.Source{
+		Name:       "scanner",
+		Kind:       domain.SourceLocalFS,
+		Path:       dir,
+		Patterns:   domain.IncludeExclude{Include: []string{"*.pdf"}},
+		Completion: domain.SourceCompletion{Action: action},
+	}
+	ing := domain.Ingestion{CompletionAction: action}
+	return src, ing
+}
+
+func TestCompleteArchivesToProcessed(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "a.pdf", "hello")
-	src := domain.Source{Name: "scanner", Path: dir, Patterns: domain.IncludeExclude{Include: []string{"*.pdf"}}}
+	src, ing := completeSource(dir, domain.CompletionArchive)
 	s := New()
 
 	candidates, err := s.Scan(context.Background(), src)
@@ -450,8 +463,12 @@ func TestArchiveMovesToProcessed(t *testing.T) {
 		t.Fatalf("candidates = %d, want 1", len(candidates))
 	}
 
-	if err := s.Archive(context.Background(), src, candidates[0].Path); err != nil {
-		t.Fatalf("archive: %v", err)
+	archiveRef, err := s.Complete(context.Background(), src, candidates[0], ing)
+	if err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if archiveRef != ".processed/a.pdf" {
+		t.Fatalf("archiveRef = %q, want .processed/a.pdf", archiveRef)
 	}
 
 	// The file moved into the hidden .processed dir...
@@ -469,18 +486,107 @@ func TestArchiveMovesToProcessed(t *testing.T) {
 	}
 }
 
-func TestArchiveRejectsEscapingPath(t *testing.T) {
+func TestCompleteArchiveRetryReturnsRecordedRef(t *testing.T) {
 	dir := t.TempDir()
-	src := domain.Source{Name: "scanner", Path: dir}
+	writeFile(t, dir, ".processed/a.pdf", "already archived")
+	src, ing := completeSource(dir, domain.CompletionArchive)
+	ing.ArchiveRef = ".processed/a.pdf"
 	s := New()
-	if err := s.Archive(context.Background(), src, "../outside.pdf"); err == nil {
-		t.Fatal("expected error archiving an escaping path")
+
+	candidate := ports.Candidate{Path: "a.pdf", Size: 5}
+
+	// A retry of an already-archived acquisition is a no-op.
+	archiveRef, err := s.Complete(context.Background(), src, candidate, ing)
+	if err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if archiveRef != ".processed/a.pdf" {
+		t.Fatalf("archiveRef = %q, want .processed/a.pdf", archiveRef)
+	}
+
+	// The archived file was not duplicated or moved.
+	if _, err := os.Stat(filepath.Join(dir, ".processed", "a.pdf")); err != nil {
+		t.Fatalf("archived file not present: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "a.pdf")); !os.IsNotExist(err) {
+		t.Fatalf("source file should not exist: %v", err)
 	}
 }
 
-func TestPruneProcessedRemovesOldFiles(t *testing.T) {
+func TestCompleteChangedCandidateRefuses(t *testing.T) {
 	dir := t.TempDir()
-	src := domain.Source{Name: "scanner", Path: dir}
+	writeFile(t, dir, "a.pdf", "replaced content")
+	src, ing := completeSource(dir, domain.CompletionDelete)
+	s := New()
+
+	// The candidate observations describe the originally acquired file:
+	// different size than what is on disk now.
+	candidate := ports.Candidate{Path: "a.pdf", Size: 3, ModTime: time.Now().Add(-time.Hour)}
+
+	_, err := s.Complete(context.Background(), src, candidate, ing)
+	if !errors.Is(err, ErrCandidateChanged) {
+		t.Fatalf("Complete error = %v, want ErrCandidateChanged", err)
+	}
+
+	// The changed file was left in place.
+	if _, err := os.Stat(filepath.Join(dir, "a.pdf")); err != nil {
+		t.Fatalf("changed file must not be destroyed: %v", err)
+	}
+}
+
+func TestCompleteDeleteRemoves(t *testing.T) {
+	dir := t.TempDir()
+	path := writeFile(t, dir, "a.pdf", "hello")
+	src, ing := completeSource(dir, domain.CompletionDelete)
+	s := New()
+
+	// The candidate observations match the file on disk, so the identity
+	// check passes.
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate := ports.Candidate{Path: "a.pdf", Size: info.Size(), ModTime: info.ModTime()}
+
+	archiveRef, err := s.Complete(context.Background(), src, candidate, ing)
+	if err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if archiveRef != "" {
+		t.Fatalf("archiveRef = %q, want empty for delete", archiveRef)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("file should be deleted: %v", err)
+	}
+}
+
+func TestCompleteKeepLeavesFile(t *testing.T) {
+	dir := t.TempDir()
+	path := writeFile(t, dir, "a.pdf", "hello")
+	src, ing := completeSource(dir, domain.CompletionKeep)
+	s := New()
+
+	candidate := ports.Candidate{Path: "a.pdf"}
+	if archiveRef, err := s.Complete(context.Background(), src, candidate, ing); err != nil || archiveRef != "" {
+		t.Fatalf("Complete = %q, %v; want empty, nil", archiveRef, err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("keep must leave the file in place: %v", err)
+	}
+}
+
+func TestCompleteRejectsEscapingPath(t *testing.T) {
+	dir := t.TempDir()
+	src, ing := completeSource(dir, domain.CompletionArchive)
+	s := New()
+	if _, err := s.Complete(context.Background(), src, ports.Candidate{Path: "../outside.pdf"}, ing); err == nil {
+		t.Fatal("expected error completing an escaping path")
+	}
+}
+
+func TestPruneArchivedRemovesOldFiles(t *testing.T) {
+	dir := t.TempDir()
+	src, _ := completeSource(dir, domain.CompletionArchive)
 	s := New()
 
 	oldPath := writeFile(t, dir, ".processed/old.pdf", "old")
@@ -492,7 +598,7 @@ func TestPruneProcessedRemovesOldFiles(t *testing.T) {
 	}
 
 	before := time.Now().Add(-5 * 24 * time.Hour)
-	removed, err := s.PruneProcessed(context.Background(), src, before)
+	removed, err := s.PruneArchived(context.Background(), src, before)
 	if err != nil {
 		t.Fatalf("prune: %v", err)
 	}
@@ -507,13 +613,35 @@ func TestPruneProcessedRemovesOldFiles(t *testing.T) {
 	}
 }
 
-func TestPruneProcessedMissingDir(t *testing.T) {
+func TestPruneArchivedMissingDir(t *testing.T) {
 	s := New()
-	removed, err := s.PruneProcessed(context.Background(), domain.Source{Name: "x", Path: t.TempDir()}, time.Now())
+	removed, err := s.PruneArchived(context.Background(), domain.Source{Name: "x", Path: t.TempDir()}, time.Now())
 	if err != nil {
 		t.Fatalf("prune missing dir: %v", err)
 	}
 	if removed != 0 {
 		t.Fatalf("removed = %d, want 0", removed)
+	}
+}
+
+func TestAcquisitionKeyStablePerVersion(t *testing.T) {
+	s := New()
+	src := domain.Source{Name: "x", Kind: domain.SourceLocalFS, Path: "/data"}
+
+	mtime := time.Now()
+	same := ports.Candidate{Path: "a.pdf", Size: 5, ModTime: mtime}
+	changed := ports.Candidate{Path: "a.pdf", Size: 6, ModTime: mtime}
+
+	if s.AcquisitionKey(src, same) != s.AcquisitionKey(src, same) {
+		t.Fatal("acquisition key is not stable for the same candidate")
+	}
+	if s.AcquisitionKey(src, same) == s.AcquisitionKey(src, changed) {
+		t.Fatal("acquisition key must change with the version")
+	}
+	if s.AcquisitionKey(src, ports.Candidate{Path: "a.pdf"}) == "" {
+		t.Fatal("candidates without observations must still produce a key")
+	}
+	if s.AcquisitionKey(src, ports.Candidate{}) != "" {
+		t.Fatal("candidates without a path have no key")
 	}
 }

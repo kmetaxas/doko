@@ -33,14 +33,13 @@ func (f *fakeAssetRepo) Delete(ctx context.Context, id domain.ID) error {
 	return nil
 }
 
-type fakeArchiver struct {
+// pruningConnector counts pruned archive entries like a real connector.
+type pruningConnector struct {
+	fakeConnector
 	pruned int
 }
 
-func (f *fakeArchiver) Archive(ctx context.Context, src domain.Source, relPath string) error {
-	return nil
-}
-func (f *fakeArchiver) PruneProcessed(ctx context.Context, src domain.Source, olderThan time.Time) (int, error) {
+func (f *pruningConnector) PruneArchived(ctx context.Context, src domain.Source, olderThan time.Time) (int, error) {
 	return f.pruned, nil
 }
 
@@ -61,14 +60,14 @@ func TestCleanupRemovesAssetsAndProcessed(t *testing.T) {
 	assetB, _ := assets.Put(context.Background(), io.NopCloser(strings.NewReader("asset-b")))
 
 	repo := &fakeAssetRepo{deletable: []domain.Asset{assetA, assetB}}
-	archiver := &fakeArchiver{pruned: 3}
-	sources := newFakeSourceRepo(domain.Source{ID: domain.NewID(), Name: "scanner", Path: "/tmp/x"})
+	connector := &pruningConnector{pruned: 3}
+	sources := newFakeSourceRepo(domain.Source{ID: domain.NewID(), Name: "scanner", Path: "/tmp/x", Kind: domain.SourceLocalFS})
 
 	svc := &CleanupService{
 		Assets:        assets,
 		AssetRecords:  repo,
 		Sources:       sources,
-		Archiver:      archiver,
+		Connectors:    &fakeRegistry{connector: connector},
 		RetentionDays: 5,
 	}
 

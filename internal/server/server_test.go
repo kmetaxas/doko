@@ -10,7 +10,10 @@ import (
 )
 
 func TestHealthz(t *testing.T) {
-	e := newRouter(config.ServerConfig{}, nil)
+	e, err := newRouter(config.Config{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	rec := httptest.NewRecorder()
 
@@ -25,7 +28,10 @@ func TestHealthz(t *testing.T) {
 }
 
 func TestWebUIservesEmbeddedIndex(t *testing.T) {
-	e := newRouter(config.ServerConfig{}, nil)
+	e, err := newRouter(config.Config{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	rec := httptest.NewRecorder()
 
@@ -40,7 +46,10 @@ func TestWebUIservesEmbeddedIndex(t *testing.T) {
 }
 
 func TestWebUIservesStaticAsset(t *testing.T) {
-	e := newRouter(config.ServerConfig{}, nil)
+	e, err := newRouter(config.Config{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	req := httptest.NewRequest(http.MethodGet, "/index.html", nil)
 	rec := httptest.NewRecorder()
 
@@ -56,7 +65,10 @@ func TestWebUIdiskOverride(t *testing.T) {
 	// Write an index.html into the override root; registerWebUI expects a
 	// "static" subdirectory, so nest it.
 	_ = dir
-	e := newRouter(config.ServerConfig{WebUIRoot: dir}, nil)
+	e, err := newRouter(config.Config{Server: config.ServerConfig{WebUIRoot: dir}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	_ = e
 
 	// A disk root without a "static" subdirectory falls back to serving the

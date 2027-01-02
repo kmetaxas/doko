@@ -22,7 +22,10 @@ import (
 
 // Serve runs the HTTP server until ctx is cancelled.
 func Serve(ctx context.Context, cfg config.Config, c *container.Container) error {
-	e := newRouter(cfg.Server, c)
+	e, err := newRouter(cfg, c)
+	if err != nil {
+		return err
+	}
 
 	go func() {
 		<-ctx.Done()
@@ -37,8 +40,10 @@ func Serve(ctx context.Context, cfg config.Config, c *container.Container) error
 	return nil
 }
 
-// newRouter builds the Echo router with the REST and Web UI routes.
-func newRouter(cfg config.ServerConfig, c *container.Container) *echo.Echo {
+// newRouter builds the Echo router with the REST and Web UI routes. When
+// browser auth is configured, every route except the health probe and the
+// login flow requires an authenticated session.
+func newRouter(cfg config.Config, c *container.Container) (*echo.Echo, error) {
 	e := echo.New()
 	e.HideBanner = true
 	e.HidePort = true
@@ -51,9 +56,17 @@ func newRouter(cfg config.ServerConfig, c *container.Container) *echo.Echo {
 		})
 	})
 
+	if cfg.Auth.OIDC != nil {
+		auth, err := newOIDCAuth(context.Background(), cfg.Auth)
+		if err != nil {
+			return nil, err
+		}
+		auth.register(e)
+	}
+
 	httpapi.Register(e, c)
-	registerWebUI(e, cfg)
-	return e
+	registerWebUI(e, cfg.Server)
+	return e, nil
 }
 
 // registerWebUI serves the embedded UI, or a trusted disk override.

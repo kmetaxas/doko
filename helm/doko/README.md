@@ -88,17 +88,41 @@ Paths in `config` (e.g. `config.storage.root`, `config.sources[].path`,
 
 ## OCR (tesseract)
 
-doko execs `tesseract` and `pdftoppm` (Poppler) as subprocesses, so they must
-exist on PATH inside the doko container. **They are baked into the image at
-build time** — the repo's `Dockerfile` installs `tesseract-ocr`,
-`poppler-utils`, and the language packs (`eng`, `deu`, `fra`, `ell`) — and
-nothing is installed at runtime. Keep `config.ocr.languages` in sync with the
-tessdata actually shipped in the image; extra languages require a rebuild
-with the matching `tesseract-ocr-<lang>` package.
+doko execs `tesseract`, `pdftoppm` and `pdftotext` (Poppler) as subprocesses,
+so they must exist on PATH inside the doko container. **They are baked into
+the image at build time** — the repo's `Dockerfile` installs
+`tesseract-ocr`, `poppler-utils`, and the language packs (`eng`, `deu`,
+`fra`, `ell`) — and nothing is installed at runtime. Keep
+`config.ocr.languages` in sync with the tessdata actually shipped in the
+image; extra languages require a rebuild with the matching
+`tesseract-ocr-<lang>` package.
+
+`pdftotext` powers the `prefer_embedded` text-layer policy and tesseract's
+PDF output (needed for `ocr.searchable_pdf`); both ship with the packages
+above.
 
 **Requirement:** because the binaries are dynamically linked, the doko image
 must be glibc-based (the Dockerfile builds `FROM debian:12-slim`). A
 `scratch` image cannot exec them.
+
+## OpenCloud
+
+The chart deploys nothing for OpenCloud — it is an external system Doko
+reaches over HTTPS. Configure the connection under `config.connections`
+(URL, auth secret refs, optional CA bundle), the source under
+`config.sources` with `type: opencloud`, and optionally the filing
+destination `config.filing.type: opencloud`. See `docs/opencloud.rst` for
+the full configuration reference and the wire behavior the integration
+relies on.
+
+## Browser authentication
+
+To restrict the web UI to an identity-provider group, set `config.auth`:
+`oidc` (issuer, client id, redirect URL) plus `allowed_groups`. The client
+secret, when required, is read by the pod from a file path or environment
+variable — mount it from a secret, never write it into the chart's `config`.
+With Kanidm, note that the `groups` token claim carries group **UUIDs**, so
+`allowed_groups` must list UUIDs.
 
 ## Ingress
 

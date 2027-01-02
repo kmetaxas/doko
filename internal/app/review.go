@@ -11,6 +11,8 @@ import (
 
 // ReviewCorrection carries the fields a user may correct during review. Zero
 // values mean "leave unchanged".
+// ReviewCorrection carries the fields a user may correct during review. Zero
+// values mean "leave unchanged".
 type ReviewCorrection struct {
 	EntityID     domain.ID
 	CategoryID   domain.ID
@@ -27,10 +29,17 @@ type ReviewService struct {
 }
 
 // Review applies the correction and marks the document ready.
+//
+// Filed documents are rejected: a review of a filed document would silently
+// republish it over its own destination file. Re-filing a filed document is a
+// deliberate, separate operation.
 func (s *ReviewService) Review(ctx context.Context, documentID domain.ID, correction ReviewCorrection) (domain.Document, error) {
 	doc, err := s.Documents.Get(ctx, documentID)
 	if err != nil {
 		return domain.Document{}, fmt.Errorf("review: load document: %w", err)
+	}
+	if doc.Status == domain.DocumentFiled {
+		return domain.Document{}, fmt.Errorf("review: document is already filed")
 	}
 
 	rev, err := s.Documents.LatestRevision(ctx, documentID)

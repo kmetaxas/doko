@@ -56,4 +56,10 @@ type SourcePage struct {
 	Confidence float64
 	// Language is the detected/selected OCR language.
 	Language string
+	// OverlayAssetID references the derived asset holding the page's
+	// invisible text layer: a one-page, text-only PDF that the assembler
+	// stamps over the original page to make filed documents searchable.
+	// Empty when the page has no overlay (embedded text, old extractions,
+	// or an OCR pass without PDF output).
+	OverlayAssetID ID
 }

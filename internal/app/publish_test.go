@@ -49,11 +49,9 @@ func TestPublishBatchFilesReadyAndSkipsReview(t *testing.T) {
 	}}
 
 	assembler := &DocumentAssembler{Assets: assets, Pages: pages, PDF: &recordingPDF{}}
-	filing := &FilingService{Assets: assets, Filer: newFakeFiler()}
-	rule := domain.RoutingRule{
-		DestinationRoot: "/filed",
-		PathTemplate:    "{scope}/{entity}/{category}/{year}/{document_date}_{issuer}_{document_type}.pdf",
-	}
+	filing, _, _, _ := testFilingWith(domain.RoutingRule{
+		PathTemplate: "{scope}/{entity}/{category}/{year}/{document_date}_{issuer}_{document_type}.pdf",
+	}, assets, docs)
 
 	svc := &PublishService{
 		Batches:   batches,
@@ -61,7 +59,6 @@ func TestPublishBatchFilesReadyAndSkipsReview(t *testing.T) {
 		Entities:  entities,
 		Assembler: assembler,
 		Filing:    filing,
-		Rule:      rule,
 	}
 
 	result, err := svc.PublishBatch(context.Background(), batchID)
@@ -123,8 +120,7 @@ func TestPublishBatchMarksBatchFiledWhenComplete(t *testing.T) {
 		Documents: docs,
 		Entities:  entities,
 		Assembler: &DocumentAssembler{Assets: assets, Pages: pages, PDF: &recordingPDF{}},
-		Filing:    &FilingService{Assets: assets, Filer: newFakeFiler()},
-		Rule:      domain.RoutingRule{DestinationRoot: "/filed", PathTemplate: "{scope}/{entity}/{year}.pdf"},
+		Filing:    mustFiling(assets, docs),
 	}
 
 	result, err := svc.PublishBatch(context.Background(), batchID)
@@ -171,8 +167,7 @@ func TestPublishBatchSkipsUnknownEntity(t *testing.T) {
 		Documents: docs,
 		Entities:  &fakeEntityRepo{}, // empty registry
 		Assembler: &DocumentAssembler{Assets: assets, Pages: pages, PDF: &recordingPDF{}},
-		Filing:    &FilingService{Assets: assets, Filer: newFakeFiler()},
-		Rule:      domain.RoutingRule{DestinationRoot: "/filed", PathTemplate: "{scope}/{entity}/{year}.pdf"},
+		Filing:    mustFiling(assets, docs),
 	}
 
 	result, err := svc.PublishBatch(context.Background(), batchID)
@@ -218,8 +213,7 @@ func TestPublishBatchSkipsEmptyRevision(t *testing.T) {
 		Documents: docs,
 		Entities:  entities,
 		Assembler: &DocumentAssembler{Assets: assets, Pages: pages, PDF: &recordingPDF{}},
-		Filing:    &FilingService{Assets: assets, Filer: newFakeFiler()},
-		Rule:      domain.RoutingRule{DestinationRoot: "/filed", PathTemplate: "{scope}/{entity}/{year}.pdf"},
+		Filing:    mustFiling(assets, docs),
 	}
 
 	result, err := svc.PublishBatch(context.Background(), batchID)
@@ -232,4 +226,13 @@ func TestPublishBatchSkipsEmptyRevision(t *testing.T) {
 	if result.SkippedNoPages != 1 {
 		t.Fatalf("SkippedNoPages = %d, want 1", result.SkippedNoPages)
 	}
+}
+
+// mustFiling wires a FilingService over the shared asset store and document
+// repo for publish tests.
+func mustFiling(assets *fakeAssetStore, docs *fakeDocRepo) *FilingService {
+	svc, _, _, _ := testFilingWith(domain.RoutingRule{
+		PathTemplate: "{scope}/{entity}/{year}.pdf",
+	}, assets, docs)
+	return svc
 }

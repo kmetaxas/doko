@@ -77,6 +77,9 @@ func newServeCmd() *cobra.Command {
 			if err := c.SeedSources(ctx); err != nil {
 				return err
 			}
+			if err := c.SeedDestinations(ctx); err != nil {
+				return err
+			}
 
 			if _, err := c.Cleanup.Cleanup(ctx); err != nil {
 				return fmt.Errorf("startup cleanup: %w", err)

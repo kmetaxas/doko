@@ -17,6 +17,11 @@ import (
 // ErrNotFound is returned when a requested entity does not exist.
 var ErrNotFound = errorString("not found")
 
+// ErrConflict reports a uniqueness conflict, for example a concurrently
+// recorded acquisition or a document that already has an active filing
+// operation.
+var ErrConflict = errorString("conflict")
+
 type errorString string
 
 func (e errorString) Error() string { return string(e) }
@@ -51,6 +56,14 @@ type SourceRepository interface {
 type IngestionRepository interface {
 	Save(ctx context.Context, ing domain.Ingestion) (domain.Ingestion, error)
 	List(ctx context.Context, sourceID domain.ID) ([]domain.Ingestion, error)
+	// FindByAcquisitionKey returns the recorded acquisition for the given
+	// source and key, or ports.ErrNotFound. It is the retry-safety lookup:
+	// a candidate whose acquisition is already recorded does not need to be
+	// acquired again.
+	FindByAcquisitionKey(ctx context.Context, sourceID domain.ID, key string) (domain.Ingestion, error)
+	// MarkCompletion persists the source-completion outcome of an
+	// acquisition so a retry never repeats remote side effects.
+	MarkCompletion(ctx context.Context, id domain.ID, done bool, archiveRef string) error
 }
 
 // BatchRepository persists scan batches.
@@ -153,15 +166,22 @@ type ViewEntryRepository interface {
 
 // Candidate is a file discovered at a source, before acquisition.
 type Candidate struct {
-	// Path is the path relative to the source root.
-	Path    string
+	// Path is the path relative to the source root. It identifies the
+	// candidate for display, ordering, and path-based backends.
+	Path string
+	// Ref is the backend-specific stable identity of the candidate (for
+	// example the OpenCloud resource id), when the backend has one. It is
+	// preferred over Path for acquisition and completion.
+	Ref string
+	// Version is the backend's change token observed at discovery (for
+	// example an etag). Empty when the backend does not expose one.
+	Version string
 	Size    int64
 	ModTime time.Time
 }
 
-// SourceScanner discovers candidate files at a source. Implementations wrap a
-// connector (local directory, SFTP, ...) and apply the source's include/exclude
-// patterns.
+// SourceScanner discovers candidate files at a source. Implemented by
+// connectors; the application consumes the Connector interface.
 type SourceScanner interface {
 	Scan(ctx context.Context, src domain.Source) ([]Candidate, error)
 }

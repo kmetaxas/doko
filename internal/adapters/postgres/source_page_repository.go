@@ -15,7 +15,7 @@ import (
 // sourcePageColumns is the column list every source page query selects, in the
 // order scanSourcePage expects.
 const sourcePageColumns = `id, asset_id, number, blank, rotation_degrees,
-	content, confidence, language`
+	content, confidence, language, coalesce(overlay_asset_id::text, '')`
 
 // SourcePageRepository persists domain.SourcePage values in the source_pages
 // table.
@@ -39,14 +39,15 @@ func (r *SourcePageRepository) Save(ctx context.Context, page domain.SourcePage)
 	}
 
 	const query = `
-insert into source_pages (id, asset_id, number, blank, rotation_degrees, content, confidence, language)
-values ($1, $2, $3, $4, $5, $6, $7, $8)
+insert into source_pages (id, asset_id, number, blank, rotation_degrees, content, confidence, language, overlay_asset_id)
+values ($1, $2, $3, $4, $5, $6, $7, $8, nullif($9, '')::uuid)
 on conflict (asset_id, number) do update set
     blank = excluded.blank,
     rotation_degrees = excluded.rotation_degrees,
     content = excluded.content,
     confidence = excluded.confidence,
-    language = excluded.language
+    language = excluded.language,
+    overlay_asset_id = excluded.overlay_asset_id
 returning ` + sourcePageColumns
 
 	saved, err := scanSourcePage(r.pool.QueryRow(ctx, query,
@@ -58,6 +59,7 @@ returning ` + sourcePageColumns
 		page.Text,
 		page.Confidence,
 		page.Language,
+		string(page.OverlayAssetID),
 	))
 	if err != nil {
 		return domain.SourcePage{}, fmt.Errorf("postgres: save source page: %w", err)
@@ -109,9 +111,10 @@ func (r *SourcePageRepository) ListByAsset(ctx context.Context, assetID domain.I
 // scanSourcePage reads one source_pages row.
 func scanSourcePage(row rowScanner) (domain.SourcePage, error) {
 	var (
-		page    domain.SourcePage
-		id      string
-		assetID string
+		page      domain.SourcePage
+		id        string
+		assetID   string
+		overlayID string
 	)
 
 	if err := row.Scan(
@@ -123,11 +126,13 @@ func scanSourcePage(row rowScanner) (domain.SourcePage, error) {
 		&page.Text,
 		&page.Confidence,
 		&page.Language,
+		&overlayID,
 	); err != nil {
 		return domain.SourcePage{}, err
 	}
 
 	page.ID = domain.ID(id)
 	page.AssetID = domain.ID(assetID)
+	page.OverlayAssetID = domain.ID(overlayID)
 	return page, nil
 }
