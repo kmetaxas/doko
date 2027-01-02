@@ -67,11 +67,11 @@ persistence:
 - For raw volume definitions (CSI SMB `secretRef`, hostPath, NFS, ...) use
   `extraVolumes`/`extraVolumeMounts`.
 
-Paths in `config` (e.g. `config.storage.root`, `config.sources[].path`,
-`config.routing.destination_root`) must match the configured `mountPath`s.
+Paths in `config` (e.g. `config.storage.root`, `config.sources[].localfs.path`,
+`config.filing.localfs.root`) must match the configured `mountPath`s.
 
 > **CIFS caveat:** doko's category-first view supports three modes
-> (`config.routing.category_view_mode`): `symlink` (default when unset and a
+> (`config.filing.category_view.mode`): `symlink` (default when unset and a
 > template is configured), `copy`, and `disabled`. Plain CIFS/SMB mounts do
 > not support symlinks — use `copy` there (at the cost of duplicated
 > storage). The view is rebuildable at any time with

@@ -821,7 +821,15 @@
         res.skipped_no_pages > 0
           ? " — " + res.skipped_no_pages + " have no pages"
           : "";
-      toast("Filed " + res.filed + " · Skipped " + res.skipped + extra + noPages, "success");
+      const failed = res.failed > 0 ? " — " + res.failed + " failed" : "";
+      const conflicts =
+        res.conflicts > 0 ? " — " + res.conflicts + " conflict(s)" : "";
+      const tone =
+        res.failed > 0 || res.conflicts > 0 ? "error" : "success";
+      toast(
+        "Filed " + res.filed + " · Skipped " + res.skipped + extra + noPages + failed + conflicts,
+        tone
+      );
       await renderBatchDetail(id);
     } catch (err) {
       throw err; // handled by modal
@@ -840,7 +848,15 @@
         res.skipped_no_pages > 0
           ? " — " + res.skipped_no_pages + " have no pages"
           : "";
-      toast("Filed " + res.filed + " · Skipped " + res.skipped + extra + noPages, "success");
+      const failed = res.failed > 0 ? " — " + res.failed + " failed" : "";
+      const conflicts =
+        res.conflicts > 0 ? " — " + res.conflicts + " conflict(s)" : "";
+      const tone =
+        res.failed > 0 || res.conflicts > 0 ? "error" : "success";
+      toast(
+        "Filed " + res.filed + " · Skipped " + res.skipped + extra + noPages + failed + conflicts,
+        tone
+      );
       await renderBatchDetail(id);
     } catch (err) {
       setBusy(btn, false);

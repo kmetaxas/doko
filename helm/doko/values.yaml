@@ -200,24 +200,66 @@ config:
   # scanner writes into:
   #
   #   - name: scanner
-  #     kind: local
-  #     path: /mnt/scans
+  #     type: localfs
+  #     localfs:
+  #       path: /mnt/scans
   #     poll_interval: 5s
   #     include: ["*.pdf", "*.PDF"]
   #     exclude: []
   #     recursive: false
-  #     copy_mode: copy
-  #     routing_profile: default
   #     scan_batch_mode: true
-  routing:
-    destination_root: /var/lib/doko/filed
+  #     completion:
+  #       action: archive   # keep | archive | delete
+  # Remote connections shared by opencloud sources and the filing destination.
+  # Credentials are referenced out of band (env var name or file path); the
+  # secret value is never written into doko.yaml. Deliver the value with
+  # `extraEnv` (valueFrom.secretKeyRef) or a mounted secret file.
+  #
+  # Example — OpenCloud with an app token (verified default):
+  #
+  #   connections:
+  #     family-cloud:
+  #       type: opencloud
+  #       url: https://cloud.example.com
+  #       auth:
+  #         type: app_token
+  #         username: "11111111-2222-3333-4444-555555555555"
+  #         token:
+  #           env: DOKO_OC_TOKEN
+  #   extraEnv:
+  #     - name: DOKO_OC_TOKEN
+  #       valueFrom:
+  #         secretKeyRef:
+  #           name: doko-opencloud
+  #           key: token
+  connections: {}
+  # The single active filing destination. Its id is recorded with every filed
+  # document, so historical documents stay resolvable after a config change.
+  filing:
+    id: archive
+    # Active filing destination: localfs (default) or opencloud.
+    type: localfs
     path_template: "{scope}/{entity}/{category}/{year}/{document_date}_{issuer}_{document_type}_{short_id}.pdf"
-    # Category-first alternate view of filed documents; derived and
-    # rebuildable (`doko views rebuild`). Modes: symlink | copy | disabled.
-    # Use "copy" on filesystems without symlink support (plain CIFS/SMB).
-    category_view_mode: ""
-    category_destination_root: ""
-    category_path_template: ""
+    # localfs destination (required when type: localfs).
+    localfs:
+      root: /var/lib/doko/filed
+    # opencloud destination (required when type: opencloud). Reference a
+    # connection defined under `connections` above; see docs/opencloud.rst.
+    #
+    #   type: opencloud
+    #   opencloud:
+    #     connection: family-cloud
+    #     space_id: "<storage>$<space>"   # composite id, e.g. "abc$def"; see docs/opencloud.rst
+    #     path: /Archive
+    #
+    # Category-first alternate view of filed documents (localfs destinations
+    # only; opencloud rejects it). Derived and rebuildable with
+    # `doko views rebuild`. Modes: symlink | copy | disabled. Use "copy" on
+    # filesystems without symlink support (plain CIFS/SMB).
+    category_view:
+      mode: ""
+      root: ""
+      path_template: ""
   ai:
     # Ollama Cloud for chat/classification; the API key comes from the
     # OLLAMA_API_KEY env var (see ollama.apiKeySecret).

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/kmetaxas/doko/internal/domain"
 	"github.com/kmetaxas/doko/internal/ports"
@@ -125,6 +126,7 @@ func (s *PublishService) publishDocument(ctx context.Context, doc domain.Documen
 	rev, err := s.Documents.LatestRevision(ctx, doc.ID)
 	if err != nil {
 		result.Failed++
+		slog.Error("file document failed", "document_id", doc.ID, "error", fmt.Errorf("load revision: %w", err))
 		return true
 	}
 
@@ -147,6 +149,7 @@ func (s *PublishService) publishDocument(ctx context.Context, doc domain.Documen
 	asset, err := s.Assembler.Assemble(ctx, rev)
 	if err != nil {
 		result.Failed++
+		slog.Error("file document failed", "document_id", doc.ID, "error", err)
 		return true
 	}
 
@@ -170,9 +173,11 @@ func (s *PublishService) publishDocument(ctx context.Context, doc domain.Documen
 	if err != nil {
 		if errors.Is(err, ports.ErrAlreadyExists) {
 			result.Conflicts++
+			slog.Error("file document: destination conflict", "document_id", doc.ID, "error", err)
 			return true
 		}
 		result.Failed++
+		slog.Error("file document failed", "document_id", doc.ID, "error", err)
 		return true
 	}
 

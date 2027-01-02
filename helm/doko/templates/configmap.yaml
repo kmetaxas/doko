@@ -16,4 +16,17 @@ data:
       {{- end }}
       migrations: {{ .Values.database.migrations }}
       max_conns: {{ .Values.database.max_conns }}
-    {{- toYaml .Values.config | nindent 4 }}
+    {{- /*
+      Filing destination has a type switch: localfs vs opencloud. Drop the
+      inactive block (and the localfs-only category_view) so a values override
+      that flips `type` never leaks the other destination's defaults (Helm
+      deep-merges the chart's defaults in), which doko's validation would
+      otherwise reject.
+    */ -}}
+    {{- $filing := default dict .Values.config.filing -}}
+    {{- $drop := ternary "localfs" "opencloud" (eq ($filing.type | toString) "opencloud") -}}
+    {{- $filing = omit $filing $drop -}}
+    {{- if eq ($filing.type | toString) "opencloud" -}}
+    {{- $filing = omit $filing "category_view" -}}
+    {{- end -}}
+    {{- toYaml (set .Values.config "filing" $filing) | nindent 4 }}

@@ -33,12 +33,13 @@ persistence:
 config:
   sources:
     - name: scanner
-      kind: local
-      path: /mnt/scans
+      type: localfs
+      localfs:
+        path: /mnt/scans
       poll_interval: 5s
       include: ["*.pdf", "*.PDF"]
       exclude: []
       recursive: false
-      copy_mode: copy
-      routing_profile: default
       scan_batch_mode: true
+      completion:
+        action: archive

@@ -26,6 +26,8 @@ type fakeFileDestination struct {
 	// stageCalls and finalizeCalls count invocations for assertions.
 	stageCalls    int
 	finalizeCalls int
+	// failStage, when true, makes Stage error without storing anything.
+	failStage bool
 }
 
 func newFakeFileDestination() *fakeFileDestination {
@@ -39,6 +41,9 @@ func (d *fakeFileDestination) Kind() domain.DestinationKind { return domain.Dest
 
 func (d *fakeFileDestination) Stage(ctx context.Context, dest domain.Destination, op domain.FilingOperation, r io.Reader) (string, error) {
 	d.stageCalls++
+	if d.failStage {
+		return "", fmt.Errorf("destination: stage failed")
+	}
 	b, err := io.ReadAll(r)
 	if err != nil {
 		return "", err
@@ -402,6 +407,66 @@ func TestFilingServiceRetryIsIdempotent(t *testing.T) {
 	loc, err := locs.Get(context.Background(), req.DocumentID)
 	if err != nil || loc.Ref != "person/acme.pdf" {
 		t.Fatalf("location = %+v, %v", loc, err)
+	}
+}
+
+// TestFilingServiceRetryUsesFrozenAsset verifies that a retry publishes the
+// operation's frozen asset, not whatever asset the caller re-assembled for the
+// same revision. A non-deterministic assembly (e.g. differing PDF metadata)
+// can yield a different-sized asset; opening the request's asset while using
+// the frozen operation's Size would stage bytes whose length disagrees with
+// ContentLength, which the opencloud adapter rejects.
+func TestFilingServiceRetryUsesFrozenAsset(t *testing.T) {
+	svc, dest, _, _ := testFiling(domain.RoutingRule{
+		PathTemplate: "{scope}/{entity}.pdf",
+	})
+	oldAsset, err := svc.Assets.Put(context.Background(), io.NopCloser(&byteReader{data: "original-bytes"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	docID := domain.ID("fbd33bdb-c084-4924-b64e-312d50fc5ce9")
+	revID := domain.ID("11111111-2222-3333-4444-555555555555")
+
+	req := FileRequest{
+		AssetID:     oldAsset.ID,
+		AssetSHA256: "original-bytes",
+		AssetSize:   int64(len("original-bytes")),
+		DocumentID:  docID,
+		RevisionID:  revID,
+		Metadata:    domain.Metadata{DocumentType: "invoice"},
+		Entity:      domain.Entity{Name: "Acme", Kind: domain.EntityPerson},
+	}
+
+	// First attempt fails at the stage (no bytes published, no final file),
+	// leaving the operation active and recoverable.
+	dest.failStage = true
+	if _, err := svc.File(context.Background(), req); err == nil {
+		t.Fatal("expected stage failure")
+	}
+	dest.failStage = false
+
+	// The caller re-assembles the same revision and gets a different (larger)
+	// asset, then retries. The frozen operation must still publish the
+	// original bytes.
+	newAsset, err := svc.Assets.Put(context.Background(), io.NopCloser(&byteReader{data: "different-and-larger-bytes"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.AssetID = newAsset.ID
+	req.AssetSHA256 = "different-and-larger-bytes"
+	req.AssetSize = int64(len("different-and-larger-bytes"))
+
+	if _, err := svc.File(context.Background(), req); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+
+	rc, err := dest.Open(context.Background(), domain.Destination{ID: "test-dest"}, "person/acme.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(rc)
+	if string(got) != "original-bytes" {
+		t.Fatalf("published bytes = %q, want the frozen original asset", string(got))
 	}
 }
 

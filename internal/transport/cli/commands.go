@@ -477,7 +477,8 @@ func newApproveCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "batch %s: filed %d, skipped %d\n", result.BatchID, result.Filed, result.Skipped)
+			fmt.Fprintf(cmd.OutOrStdout(), "batch %s: filed %d, skipped %d, failed %d, conflicts %d\n",
+				result.BatchID, result.Filed, result.Skipped, result.Failed, result.Conflicts)
 			return nil
 		},
 	}

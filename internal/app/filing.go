@@ -137,7 +137,12 @@ func (s *FilingService) File(ctx context.Context, req FileRequest) (FilingResult
 		return FilingResult{}, fmt.Errorf("file: record attempt: %w", err)
 	}
 
-	rc, err := s.Assets.Open(ctx, req.AssetID)
+	// Open the operation's frozen asset, never the request's: on a retry the
+	// caller may have re-assembled a different (different-sized) asset, and
+	// the staged bytes must match the frozen Size/SHA256 recorded on the
+	// operation. Opening req.AssetID here would stage bytes whose length does
+	// not match op.Size, which the destination adapter rejects.
+	rc, err := s.Assets.Open(ctx, op.AssetID)
 	if err != nil {
 		return FilingResult{}, s.fail(ctx, op, fmt.Errorf("file: open asset: %w", err))
 	}

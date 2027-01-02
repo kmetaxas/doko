@@ -90,14 +90,20 @@ type documentJSON struct {
 
 type countJSON struct {
 	Documents int      `json:"documents"`
-	Filed     int      `json:"filed,omitempty"`
-	Skipped   int      `json:"skipped,omitempty"`
+	Filed     int      `json:"filed"`
+	Skipped   int      `json:"skipped"`
 	Uncertain []string `json:"uncertain,omitempty"`
 	// SkippedNoOwner counts documents skipped because no owner was assigned.
 	SkippedNoOwner int `json:"skipped_no_owner,omitempty"`
 	// SkippedNoPages counts documents skipped because their revision has no
 	// pages.
 	SkippedNoPages int `json:"skipped_no_pages,omitempty"`
+	// Failed counts documents whose filing errored; their operations remain
+	// active and a publish retry recovers them.
+	Failed int `json:"failed,omitempty"`
+	// Conflicts counts documents whose destination already held a foreign
+	// file; they need operator attention before a retry.
+	Conflicts int `json:"conflicts,omitempty"`
 }
 
 type ingestJSON struct {
@@ -318,7 +324,14 @@ func approveBatch(c *container.Container) echo.HandlerFunc {
 		if err != nil {
 			return errJSON(err)
 		}
-		return ctx.JSON(http.StatusOK, countJSON{Filed: result.Filed, Skipped: result.Skipped, SkippedNoOwner: result.SkippedNoOwner, SkippedNoPages: result.SkippedNoPages})
+		return ctx.JSON(http.StatusOK, countJSON{
+			Filed:          result.Filed,
+			Skipped:        result.Skipped,
+			SkippedNoOwner: result.SkippedNoOwner,
+			SkippedNoPages: result.SkippedNoPages,
+			Failed:         result.Failed,
+			Conflicts:      result.Conflicts,
+		})
 	}
 }
 
